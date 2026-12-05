@@ -38,5 +38,6 @@ public/icons/icon-512.png
 !.dev.vars.example
 !.env.example
 
-
-/.agents/skills
+# agent skills (restored via `npx skills install`)
+/.agents/skills/
+/.claude/skills/
