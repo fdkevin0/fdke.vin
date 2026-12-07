@@ -3,20 +3,16 @@ import type { BocRateRow } from "@/lib/api/exchange/boc";
 import {
 	isPublicationRoundStored,
 	latestPublicationTime,
-	type PollWatermark,
 	parseRateCells,
 	recordPublicationRound,
+	storePublicationRound,
 } from "@/lib/api/exchange/poll";
 import { fakeD1Env } from "@/lib/testing/fake-d1";
 
 /**
- * Covers the pure half of the BOC poller — raw table cells to a rate row. The
- * streaming half (`parseBocRates`) needs the Workers `HTMLRewriter` global, which
- * this node-based vitest run does not provide.
- *
- * The cell shapes below are what the live page actually yields: `HTMLRewriter`
- * hands back undecoded source text, so `&nbsp;` arrives literally, and the
- * publication cell trails one.
+ * Covers the pure half of the BOC poller (raw table cells to a rate row) and the
+ * real SQL write/watermark path against in-memory SQLite. The streaming half
+ * (`parseBocRates`) needs the Workers `HTMLRewriter` global.
  */
 describe("parseRateCells", () => {
 	const PUB_TIME_CELL = "2026/07/26 00:00:05&nbsp;";
@@ -39,6 +35,27 @@ describe("parseRateCells", () => {
 		// previous cheerio-based poller wrote for the rows already in D1.
 		const row = parseRateCells([...usd.slice(0, 6), "2026/07/26&nbsp;00:00:05"]);
 		expect(row?.pubTime).toBe("2026/07/2600:00:05");
+	});
+
+	it("decodes decimal and hexadecimal numeric HTML entities", () => {
+		const row = parseRateCells([
+			"&#85;&#x53;D&#160;",
+			"708.51",
+			"&#xA0;",
+			"711.44",
+			"711.44",
+			"709.5",
+			"2026/07/26 00:00:05&#160;&#xA0;",
+		]);
+		expect(row).toEqual({
+			currency: "USD",
+			buyingRate: 708.51,
+			cashBuyingRate: null,
+			sellingRate: 711.44,
+			cashSellingRate: 711.44,
+			middleRate: 709.5,
+			pubTime: "2026/07/26 00:00:05",
+		});
 	});
 
 	it("stores a blank rate cell as null rather than 0", () => {
@@ -143,19 +160,34 @@ describe("isPublicationRoundStored", () => {
 	});
 });
 
-/** The shared D1 stand-in, seeded with the watermark row the poll will read back. */
-function fakeDatabase(stored: PollWatermark | null) {
-	return fakeD1Env(
-		stored === null ? [] : [{ last_pub_time: stored.pubTime, last_row_count: stored.rowCount }],
-	);
-}
-
 describe("recordPublicationRound", () => {
+	const EARLIER = "2026/07/26 05:30:02";
 	const PUB_TIME = "2026/07/26 10:30:11";
 	const page = [rate("USD", PUB_TIME), rate("EUR", PUB_TIME)];
 
+	const readWatermark = (db: ReturnType<typeof fakeD1Env>) =>
+		db.sqlite
+			.prepare("SELECT last_pub_time, last_row_count FROM boc_poll_state WHERE id = 1")
+			.get();
+
+	const countRates = (db: ReturnType<typeof fakeD1Env>) =>
+		(db.sqlite.prepare("SELECT COUNT(*) AS count FROM boc_rate_history").get() as { count: number })
+			.count;
+
+	it("inserts everything and writes the watermark on the first poll", async () => {
+		const db = fakeD1Env();
+		const result = await recordPublicationRound(db.env, page);
+
+		expect(result).toEqual({ fetched: 2, inserted: 2, alreadyStored: false });
+		expect(countRates(db)).toBe(2);
+		expect({ ...readWatermark(db) }).toEqual({ last_pub_time: PUB_TIME, last_row_count: 2 });
+	});
+
 	it("issues exactly one statement, and no writes, for a round we already stored", async () => {
-		const db = fakeDatabase({ pubTime: PUB_TIME, rowCount: 2 });
+		const db = fakeD1Env();
+		await recordPublicationRound(db.env, page);
+		db.clearExecuted();
+
 		const result = await recordPublicationRound(db.env, page);
 
 		expect(result).toEqual({ fetched: 2, inserted: 0, alreadyStored: true });
@@ -165,35 +197,54 @@ describe("recordPublicationRound", () => {
 	});
 
 	it("inserts the rows and advances the watermark when the round is new", async () => {
-		const db = fakeDatabase({ pubTime: "2026/07/26 05:30:02", rowCount: 2 });
+		const db = fakeD1Env();
+		await recordPublicationRound(db.env, [rate("USD", EARLIER), rate("EUR", EARLIER)]);
+		db.clearExecuted();
+
 		const result = await recordPublicationRound(db.env, page);
 
 		expect(result).toEqual({ fetched: 2, inserted: 2, alreadyStored: false });
-		// Two rows plus the watermark; the row count travels with the publication time.
-		expect(db.writes()).toHaveLength(3);
-		expect(db.writes().at(-1)?.params).toEqual([PUB_TIME, 2]);
+		expect(countRates(db)).toBe(4);
+		expect({ ...readWatermark(db) }).toEqual({ last_pub_time: PUB_TIME, last_row_count: 2 });
 	});
 
-	it("re-writes a round the watermark only partly covers", async () => {
-		// The regression the row count exists to prevent: a round stored with one of
-		// its two currencies must not be skipped once the full page parses.
-		const db = fakeDatabase({ pubTime: PUB_TIME, rowCount: 1 });
+	it("re-writes a round the watermark only partly covers, ignoring already-stored rows", async () => {
+		// A round stored with one of its two currencies must not be skipped once the
+		// full page parses; INSERT OR IGNORE inserts only the missing currency and
+		// ON CONFLICT advances last_row_count from 1 to 2.
+		const db = fakeD1Env();
+		await recordPublicationRound(db.env, [rate("USD", PUB_TIME)]);
+		db.clearExecuted();
+
 		const result = await recordPublicationRound(db.env, page);
 
-		expect(result.alreadyStored).toBe(false);
-		expect(db.writes().at(-1)?.params).toEqual([PUB_TIME, 2]);
+		expect(result).toEqual({ fetched: 2, inserted: 1, alreadyStored: false });
+		expect(countRates(db)).toBe(2);
+		expect({ ...readWatermark(db) }).toEqual({ last_pub_time: PUB_TIME, last_row_count: 2 });
 	});
 
-	it("inserts everything on the first poll, when no watermark exists yet", async () => {
-		const db = fakeDatabase(null);
-		const result = await recordPublicationRound(db.env, page);
+	it("keeps the watermark monotonic when a stale page or smaller count is stored", async () => {
+		const db = fakeD1Env();
+		await recordPublicationRound(db.env, page);
 
-		expect(result.alreadyStored).toBe(false);
-		expect(result.inserted).toBe(2);
+		// A stale page with more rows must not rewind last_pub_time.
+		await storePublicationRound(db.env, [
+			rate("USD", EARLIER),
+			rate("EUR", EARLIER),
+			rate("HKD", EARLIER),
+		]);
+		expect({ ...readWatermark(db) }).toEqual({ last_pub_time: PUB_TIME, last_row_count: 2 });
+
+		// A partial re-read of the current round must not lower last_row_count.
+		await storePublicationRound(db.env, [rate("USD", PUB_TIME)]);
+		expect({ ...readWatermark(db) }).toEqual({ last_pub_time: PUB_TIME, last_row_count: 2 });
 	});
 
 	it("touches the database at all only when there are rows to consider", async () => {
-		const db = fakeDatabase({ pubTime: PUB_TIME, rowCount: 2 });
+		const db = fakeD1Env();
+		await recordPublicationRound(db.env, page);
+		db.clearExecuted();
+
 		const result = await recordPublicationRound(db.env, []);
 
 		expect(result).toEqual({ fetched: 0, inserted: 0, alreadyStored: false });

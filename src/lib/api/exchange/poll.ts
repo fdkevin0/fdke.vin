@@ -1,3 +1,4 @@
+import { decodeHTML } from "entities/decode";
 import type { BocRateRow } from "@/lib/api/exchange/boc";
 
 /**
@@ -212,7 +213,7 @@ export function parseRateCells(cells: string[]): BocRateRow | null {
 	// The publication cell trails a non-breaking space; drop it outright rather
 	// than folding it to a space, so the stored `pub_time` string stays byte-for-byte
 	// what the previous cheerio-based poller wrote (it is half the primary key).
-	const pubTime = decodeEntities(cells[6] ?? "")
+	const pubTime = decodeHTML(cells[6] ?? "")
 		.replace(/\u00a0/g, "")
 		.trim();
 	if (!pubTime) return null;
@@ -271,25 +272,11 @@ export async function storePublicationRound(env: Env, rates: BocRateRow[]): Prom
 }
 
 /**
- * `HTMLRewriter` hands back the raw source text of a node, so character
- * references arrive undecoded — BOC's cells are full of `&nbsp;`.
+ * `HTMLRewriter` hands back raw source text, so character references arrive
+ * undecoded (`&nbsp;`, `&#160;`, etc.); `trim()` also strips leading/trailing NBSP.
  */
-function decodeEntities(value: string): string {
-	return (
-		value
-			.replace(/&nbsp;/gi, "\u00a0")
-			.replace(/&lt;/gi, "<")
-			.replace(/&gt;/gi, ">")
-			.replace(/&quot;/gi, '"')
-			.replace(/&#0*39;/g, "'")
-			// Last: an already-decoded `&` must not re-trigger the rules above.
-			.replace(/&amp;/gi, "&")
-	);
-}
-
-/** Decode entities and trim — `trim()` also removes a leading/trailing non-breaking space. */
 function cleanText(value: string): string {
-	return decodeEntities(value).trim();
+	return decodeHTML(value).trim();
 }
 
 /** A rate cell is a number or blank; anything else is stored as `NULL`. */
