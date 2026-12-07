@@ -16,13 +16,15 @@ export async function runInBackground(promise: Promise<unknown>): Promise<void> 
 }
 
 /** Returns the runtime env after asserting the named bindings are configured. */
-export async function requireCloudflareEnv<K extends keyof Env>(...bindings: K[]): Promise<Env> {
+export async function requireCloudflareEnv<K extends keyof Env>(
+	...bindings: K[]
+): Promise<Env & { [P in K]-?: NonNullable<Env[P]> }> {
 	const env = await getCloudflareEnv<Env>();
 	const missing = bindings.filter((binding) => env[binding] == null);
 	if (missing.length > 0) {
 		throw new Error(`Missing Cloudflare binding(s): ${missing.join(", ")}`);
 	}
-	return env;
+	return env as Env & { [P in K]-?: NonNullable<Env[P]> };
 }
 
 /**

@@ -2,21 +2,21 @@
 
 ## Development
 
-Use Node.js 24 (matching CI) and pnpm. Install dependencies with `pnpm install`; postinstall rebuilds `sharp`.
+Use Node.js 24 (matching CI) and pnpm. Install dependencies with `pnpm install`.
 
-| Command              | Purpose                                                                         |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `pnpm run dev`       | Generate icons and binding types, build, then start the Astro dev server        |
-| `pnpm start`         | Start Astro directly without the setup/build steps                              |
-| `pnpm test`          | Run Vitest tests in Node                                                        |
-| `pnpm astro check`   | Check TypeScript and Astro component types                                      |
-| `pnpm run check`     | Generate icons, then run Astro, Biome, and Prettier checks without source fixes |
-| `pnpm run lint`      | Apply Biome fixes and organize imports                                          |
-| `pnpm run format`    | Format the repository with Prettier                                             |
-| `pnpm run build`     | Build the site; the `postbuild` lifecycle script generates the Pagefind index   |
-| `pnpm run postbuild` | Regenerate Pagefind for an existing `dist/` build                               |
-| `pnpm run preview`   | Serve the built site for manual checks                                          |
-| `pnpm run types`     | Regenerate Cloudflare binding types                                             |
+| Command              | Purpose                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm run dev`       | Generate icons, then start the Astro dev server                                                 |
+| `pnpm start`         | Start Astro directly without generating icons                                                   |
+| `pnpm test`          | Run Vitest tests in Node                                                                        |
+| `pnpm astro check`   | Check TypeScript and Astro component types                                                      |
+| `pnpm run check`     | Generate icons, then run Wrangler type drift, Astro, Biome, and Prettier checks without fixes   |
+| `pnpm run lint`      | Apply Biome fixes and organize imports                                                          |
+| `pnpm run format`    | Format the repository with Prettier                                                             |
+| `pnpm run build`     | Build the site; the `postbuild` lifecycle script generates the Pagefind index in `dist/client/` |
+| `pnpm run postbuild` | Regenerate Pagefind for an existing `dist/client/` build                                        |
+| `pnpm run preview`   | Serve the built site for manual checks                                                          |
+| `pnpm run types`     | Regenerate Cloudflare binding types from `wrangler.jsonc`                                       |
 
 Scripts are defined in [package.json](package.json). The lint and format commands write across the repository; for a focused edit, pass changed paths directly to `pnpm exec biome check --write` or `pnpm exec prettier --write`.
 
@@ -28,7 +28,7 @@ Choose checks that exercise the change:
 - Application code: run affected Vitest tests and `pnpm astro check`; build to catch prerender and integration failures. The full CI checks are `pnpm run check`, `pnpm test`, and `pnpm run build`.
 - Content or search: build, confirm Pagefind completed, and inspect affected posts, tags, and search results in preview. Run `pnpm run postbuild` separately if lifecycle hooks did not run.
 - UI: inspect affected pages in development or preview, including relevant responsive and keyboard behavior.
-- Bindings: run `pnpm run types` after changing `wrangler.jsonc` or `.dev.vars`.
+- Bindings: run `pnpm run types` after changing `wrangler.jsonc` (including `secrets.required`).
 
 Vitest uses `src/**/*.test.ts` with no Workers runtime. Binding-dependent tests use injected dependencies; examples live in `src/lib/api/exchange/`, with a shared D1 stand-in at `src/lib/testing/fake-d1.ts`.
 

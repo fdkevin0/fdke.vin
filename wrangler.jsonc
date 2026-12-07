@@ -1,6 +1,8 @@
 {
+	"$schema": "./node_modules/wrangler/config-schema.json",
 	"main": "./src/worker.ts",
 	"name": "fdkevin",
+	"upload_source_maps": true,
 	"compatibility_date": "2026-09-14",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 	"assets": {
@@ -10,6 +12,14 @@
 	"account_id": "98010e731e09a77b673ba51074dfbe1c",
 	"observability": {
 		"enabled": true,
+		"logs": {
+			"enabled": true,
+			"head_sampling_rate": 1,
+		},
+		"traces": {
+			"enabled": true,
+			"head_sampling_rate": 0.1,
+		},
 	},
 	"triggers": {
 		// "0 * * * *" starts the feed aggregator run; "*/15 * * * *" polls BOC exchange rates
@@ -33,12 +43,10 @@
 		{
 			"binding": "EMAIL_BUCKET",
 			"bucket_name": "email-storage",
-			"preview_bucket_name": "email-storage",
 		},
 		{
 			"binding": "AP_BUCKET",
 			"bucket_name": "ap-storage",
-			"preview_bucket_name": "ap-storage",
 		},
 	],
 	"kv_namespaces": [
@@ -112,6 +120,18 @@
 	"vars": {
 		"CLOUDFLARE_TEAM_DOMAIN": "https://fdkevin.cloudflareaccess.com",
 		"CLOUDFLARE_POLICY_AUD": "7d8a99d0b638544b0ff6ae86332addf618e9e3e19e82ea470985b8dc6e629f69,b07ea8fc3d88e34abdcf2fbd9bb86037f5f67c64479b68e392646a6f01f3753b", // comma-separated for multiple audiences
-		"TELEGRAM_ALLOWED_CHAT_ID": "-1004325134604", // the author's channel/chat id. TELEGRAM_BOT_TOKEN + TELEGRAM_WEBHOOK_SECRET are secrets (wrangler secret put)
+		"TELEGRAM_ALLOWED_CHAT_ID": "-1004325134604", // the author's channel/chat id
+	},
+	"secrets": {
+		// Required production secrets managed via `wrangler secret put`.
+		// Declaring them here makes `wrangler types` deterministic (ignoring local `.dev.vars`)
+		// and validates secret presence before `wrangler deploy`.
+		// Optional feature secrets (e.g. EXHENTAI_COOKIE) stay optional in `src/env.d.ts`.
+		"required": [
+			"AP_RSA_PRIVATE_KEY",
+			"RADAR_API_TOKEN",
+			"TELEGRAM_BOT_TOKEN",
+			"TELEGRAM_WEBHOOK_SECRET",
+		],
 	},
 }

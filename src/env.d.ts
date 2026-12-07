@@ -9,6 +9,18 @@ declare module "*.wasm" {
 	export default wasmModule;
 }
 
+// Optional runtime secrets not declared in `wrangler.jsonc` `secrets.required`.
+// Required secrets are generated into `worker-configuration.d.ts` by `wrangler types`.
+interface OptionalWorkerSecrets {
+	EXHENTAI_COOKIE?: string;
+}
+
+declare namespace Cloudflare {
+	interface Env extends OptionalWorkerSecrets {}
+}
+
+interface Env extends OptionalWorkerSecrets {}
+
 interface CloudflareAccessPayload {
 	email: string;
 	name: string | undefined;

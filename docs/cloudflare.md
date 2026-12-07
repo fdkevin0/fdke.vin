@@ -6,7 +6,7 @@ Use this guide for Workers runtime code, bindings, authentication, utility tools
 
 - The site uses the `@astrojs/cloudflare` adapter; bindings (`DATABASE`, `AP_BUCKET`, `EMAIL_BUCKET`, `AP_FEDIFY_KV`, `FEED_COORDINATOR`, queues, and `AI`) are configured in [wrangler.jsonc](../wrangler.jsonc).
 - Server-side bindings use `import { env } from "cloudflare:workers"` or the dynamic helpers in [cloudflare-runtime.ts](../src/lib/cloudflare-runtime.ts) (`getCloudflareEnv`, `requireCloudflareEnv`, `runInBackground`, `getEdgeCache`). Build/server schema variables (`CLOUDFLARE_TEAM_DOMAIN`, `CLOUDFLARE_POLICY_AUD`, and optional Webmention variables) are declared in [astro.config.ts](../astro.config.ts) and accessed via `astro:env/server`. `Astro.locals.runtime.env` is not supported.
-- `worker-configuration.d.ts` is generated. Run `pnpm run types` after changing `wrangler.jsonc` or `.dev.vars`.
+- `worker-configuration.d.ts` is generated deterministically from [wrangler.jsonc](../wrangler.jsonc) (including `secrets.required`) via `pnpm run types` and verified by `wrangler types --check`. Optional feature secrets not required on production (such as `EXHENTAI_COOKIE`) are declared as optional properties on `Cloudflare.Env` in [src/env.d.ts](../src/env.d.ts).
 - See [Contributing](../CONTRIBUTING.md#development) for local commands. Deployment uses `pnpm exec wrangler deploy` when deployment is authorized.
 
 ## Access control and API tokens

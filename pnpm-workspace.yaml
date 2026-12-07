@@ -6,5 +6,12 @@ allowBuilds:
   workerd: true
 
 overrides:
-  sharp: ^0.35.3
+  # Prevent transitive deps (e.g. astro-webmanifest) from pulling in legacy sharp@0.32.x.
+  sharp: ^0.35.4
   "@opentelemetry/core": ^2.8.0
+
+peerDependencyRules:
+  # Application code uses `wrangler types` rather than `@cloudflare/workers-types`
+  # (which remains a library-only peer dependency for packages like `@fedify/cfworkers`).
+  ignoreMissing:
+    - "@cloudflare/workers-types"
