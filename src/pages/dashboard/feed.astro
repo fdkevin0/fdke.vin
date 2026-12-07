@@ -174,7 +174,6 @@ const user = Astro.locals.user;
 	const retryAiButton = document.getElementById("retry-feed-ai");
 
 	let failedAiCount = 0;
-	let knownFeedUrls = new Set<string>();
 
 	function setFeedback(message: string, tone: "error" | "success" = "success") {
 		if (!feedback) return;
@@ -250,28 +249,6 @@ const user = Astro.locals.user;
 		}
 	}
 
-	function parseOpmlFeedUrls(content: string): string[] {
-		const parser = new DOMParser();
-		const doc = parser.parseFromString(content, "text/xml");
-		if (doc.querySelector("parsererror")) {
-			throw new Error("Invalid OPML file");
-		}
-
-		const urls: string[] = [];
-		for (const outline of doc.querySelectorAll("outline")) {
-			const feedUrl =
-				outline.getAttribute("xmlUrl") ||
-				outline.getAttribute("xmlurl") ||
-				outline.getAttribute("url");
-			const normalizedFeedUrl = normalizeFeedUrl(feedUrl);
-			if (normalizedFeedUrl) {
-				urls.push(normalizedFeedUrl);
-			}
-		}
-
-		return urls;
-	}
-
 	async function createFeedSource(payload: { feedUrl: string; aiTranslationEnabled: boolean }) {
 		const response = await fetch("/api/feed/sources", {
 			method: "POST",
@@ -284,54 +261,42 @@ const user = Astro.locals.user;
 
 	async function importFeedOpml(file: File) {
 		const opmlContent = await file.text();
-		const parsedFeedUrls = parseOpmlFeedUrls(opmlContent);
-		const uniqueFeedUrls = [...new Set(parsedFeedUrls)];
-		if (uniqueFeedUrls.length === 0) {
-			throw new Error("No valid feed URLs found in OPML");
+		const response = await fetch("/api/feed/import-opml", {
+			method: "POST",
+			headers: { "Content-Type": "application/xml" },
+			body: opmlContent,
+		});
+		const data = (await response.json()) as {
+			error?: string;
+			imported?: number;
+			skipped?: number;
+			failed?: number;
+		};
+		if (!response.ok) {
+			throw new Error(data.error || "Failed to import OPML");
 		}
 
-		const pendingFeedUrls = uniqueFeedUrls.filter((feedUrl) => !knownFeedUrls.has(feedUrl));
-		if (pendingFeedUrls.length === 0) {
-			setFeedback("All OPML feeds are already subscribed.");
-			return;
-		}
-
-		let importedCount = 0;
-		let duplicateCount = uniqueFeedUrls.length - pendingFeedUrls.length;
-		const failedFeeds: string[] = [];
-
-		for (const feedUrl of pendingFeedUrls) {
-			const { response, data } = await createFeedSource({
-				feedUrl,
-				aiTranslationEnabled: true,
-			});
-			if (response.ok) {
-				importedCount += 1;
-				knownFeedUrls.add(feedUrl);
-				continue;
-			}
-
-			if (response.status === 409) {
-				duplicateCount += 1;
-				knownFeedUrls.add(feedUrl);
-				continue;
-			}
-
-			failedFeeds.push(data.error || feedUrl);
-		}
+		const imported = Number(data.imported ?? 0);
+		const skipped = Number(data.skipped ?? 0);
+		const failed = Number(data.failed ?? 0);
 
 		await loadAll();
 
-		if (failedFeeds.length > 0) {
+		if (failed > 0) {
 			setFeedback(
-				`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"}, skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}, failed ${failedFeeds.length}. First error: ${failedFeeds[0]}`,
+				`Imported ${imported} feed${imported === 1 ? "" : "s"}, skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}, failed ${failed}.`,
 				"error",
 			);
 			return;
 		}
 
+		if (imported === 0 && skipped > 0) {
+			setFeedback("All OPML feeds are already subscribed.");
+			return;
+		}
+
 		setFeedback(
-			`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"} and skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}.`,
+			`Imported ${imported} feed${imported === 1 ? "" : "s"} and skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}.`,
 		);
 	}
 
@@ -344,9 +309,6 @@ const user = Astro.locals.user;
 
 	function renderFeeds(feeds: FeedSourceRecord[]) {
 		if (!feedsList || !feedsEmpty) return;
-		knownFeedUrls = new Set(
-			feeds.map((feed) => normalizeFeedUrl(feed.feedUrl)).filter((u): u is string => Boolean(u)),
-		);
 		feedsEmpty.style.display = feeds.length ? "none" : "block";
 		feedsList.innerHTML = feeds
 			.map((feed) => {
