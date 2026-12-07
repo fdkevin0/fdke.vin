@@ -6,8 +6,6 @@ allowBuilds:
   workerd: true
 
 overrides:
-  # Prevent transitive deps (e.g. astro-webmanifest) from pulling in legacy sharp@0.32.x.
-  sharp: ^0.35.4
   "@opentelemetry/core": ^2.8.0
 
 peerDependencyRules:

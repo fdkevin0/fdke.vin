@@ -1,0 +1,27 @@
+{
+	"name": "fdke.vin",
+	"short_name": "fdke.vin",
+	"description": "FDKevin's personal site with writing, notes, photography tools, and practical web experiments.",
+	"lang": "en-GB",
+	"start_url": "/",
+	"background_color": "#1d1f21",
+	"theme_color": "#2bbc8a",
+	"display": "standalone",
+	"icons": [
+		{
+			"src": "icons/apple-touch-icon.png",
+			"sizes": "180x180",
+			"type": "image/png"
+		},
+		{
+			"src": "icons/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "icons/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		}
+	]
+}
