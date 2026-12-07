@@ -87,6 +87,33 @@ describe("negotiateFormat", () => {
 		);
 	});
 
+	it("defaults to text when Accept is missing or empty", () => {
+		expect(negotiateFormat(new URL("https://ip.fdke.vin/"), new Headers())).toBe("text");
+		expect(negotiateFormat(new URL("https://ip.fdke.vin/"), accept(""))).toBe("text");
+	});
+
+	it("respects q-weights and excludes q=0 media types", () => {
+		expect(
+			negotiateFormat(
+				new URL("https://ip.fdke.vin/"),
+				accept("application/json;q=1, text/html;q=0.1"),
+			),
+		).toBe("json");
+		expect(
+			negotiateFormat(
+				new URL("https://ip.fdke.vin/"),
+				accept("text/html;q=0.1, application/json;q=1"),
+			),
+		).toBe("json");
+		expect(
+			negotiateFormat(new URL("https://ip.fdke.vin/"), accept("text/html;q=0, application/json")),
+		).toBe("json");
+		expect(
+			negotiateFormat(new URL("https://ip.fdke.vin/"), accept("text/html;q=0, */*;q=0.5")),
+		).toBe("text");
+		expect(negotiateFormat(new URL("https://ip.fdke.vin/"), accept("text/html;q=0"))).toBe("text");
+	});
+
 	it("lets ?format override the header, since an address bar cannot set one", () => {
 		expect(negotiateFormat(new URL("https://ip.fdke.vin/?format=json"), accept("text/html"))).toBe(
 			"json",

@@ -1,7 +1,16 @@
+import Negotiator from "negotiator";
 import type { Connection } from "@/lib/network/connection";
 import type { IpProfile } from "@/lib/network/profile";
 
 export type ResponseFormat = "text" | "json" | "html";
+
+const FORMAT_BY_MEDIA_TYPE: Record<string, ResponseFormat> = {
+	"text/plain": "text",
+	"text/html": "html",
+	"application/json": "json",
+};
+
+const AVAILABLE_MEDIA_TYPES = Object.keys(FORMAT_BY_MEDIA_TYPE);
 
 /** One address card for live connections and Radar profiles; absent fields stay absent. */
 export function addressView(address: Connection | IpProfile) {
@@ -53,11 +62,11 @@ export function negotiateFormat(url: URL, headers: Headers): ResponseFormat {
 	const requested = url.searchParams.get("format")?.toLowerCase();
 	if (requested === "json" || requested === "text" || requested === "html") return requested;
 
-	const accept = headers.get("Accept") ?? "";
-	if (accept.includes("text/html")) return "html";
-	if (accept.includes("application/json")) return "json";
+	const accept = headers.get("Accept");
+	if (!accept) return "text";
 
-	return "text";
+	const matched = new Negotiator({ headers: { accept } }).mediaType(AVAILABLE_MEDIA_TYPES);
+	return (matched && FORMAT_BY_MEDIA_TYPE[matched]) || "text";
 }
 
 export function wantsDetail(url: URL): boolean {

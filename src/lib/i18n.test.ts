@@ -29,11 +29,17 @@ describe("getAcceptLanguageSiteLang", () => {
 		expect(getAcceptLanguageSiteLang("fr-FR,fr;q=0.9,zh-TW;q=0.8,en-US;q=0.7")).toBe("zh");
 		expect(getAcceptLanguageSiteLang("en-US;q=0.5,ja-JP;q=0.9")).toBe("ja");
 		expect(getAcceptLanguageSiteLang("en-GB,zh-CN;q=0.8")).toBe("en");
+		expect(getAcceptLanguageSiteLang("zh-Hans-SG;q=0.8,en-US;q=0.7")).toBe("zh");
 	});
 
-	it("ignores zero-weight entries and returns undefined when none match", () => {
+	it("ignores zero, negative, or invalid weights and returns undefined when none match", () => {
 		expect(getAcceptLanguageSiteLang("zh-CN;q=0,ja-JP;q=0.5")).toBe("ja");
+		expect(getAcceptLanguageSiteLang("en-US;q=-0.5,ja-JP;q=0.5")).toBe("ja");
+		expect(getAcceptLanguageSiteLang("en-US;q=abc,zh-CN;q=0.5")).toBe("zh");
+		expect(getAcceptLanguageSiteLang("en;q=0, *")).toBe("zh");
+		expect(getAcceptLanguageSiteLang("*")).toBe("en");
 		expect(getAcceptLanguageSiteLang("fr-FR,de;q=0.8")).toBeUndefined();
+		expect(getAcceptLanguageSiteLang("")).toBeUndefined();
 		expect(getAcceptLanguageSiteLang(null)).toBeUndefined();
 	});
 });

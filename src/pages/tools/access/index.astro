@@ -1,5 +1,6 @@
 ---
 import { CLOUDFLARE_TEAM_DOMAIN } from "astro:env/server";
+import Negotiator from "negotiator";
 import CodePanel from "@/components/ui/CodePanel.astro";
 import PageLayout from "@/layouts/Base.astro";
 
@@ -56,20 +57,24 @@ if (claims) {
 
 const claimsJson = claims ? JSON.stringify(claims, null, 2) : null;
 const identityJson = identity ? JSON.stringify(identity, null, 2) : null;
-const stampOptions: Intl.DateTimeFormatOptions = {
+const acceptLanguage = Astro.request.headers.get("accept-language");
+const preferredLocales = acceptLanguage
+	? new Negotiator({ headers: { "accept-language": acceptLanguage } }).languages()
+	: [];
+const timestampLocale =
+	preferredLocales.find((tag) => {
+		if (tag === "*") return false;
+		try {
+			return Intl.DateTimeFormat.supportedLocalesOf([tag]).length > 0;
+		} catch {
+			return false;
+		}
+	}) ?? "en-US";
+const timestampFormat = new Intl.DateTimeFormat(timestampLocale, {
 	dateStyle: "medium",
 	timeStyle: "short",
 	timeZone: "UTC",
-};
-let timestampFormat: Intl.DateTimeFormat;
-try {
-	timestampFormat = new Intl.DateTimeFormat(
-		Astro.request.headers.get("accept-language") || undefined,
-		stampOptions,
-	);
-} catch {
-	timestampFormat = new Intl.DateTimeFormat(undefined, stampOptions);
-}
+});
 const formatStamp = (value: string | number) => `${timestampFormat.format(new Date(value))} UTC`;
 const expiresAt = claims ? formatStamp(claims.exp * 1000) : null;
 
