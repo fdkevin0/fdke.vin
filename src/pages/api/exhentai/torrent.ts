@@ -2,7 +2,7 @@ export const prerender = false;
 
 import type { APIRoute } from "astro";
 import { getExhentaiTorrentInfo } from "@/lib/api/exhentai";
-import { getErrorMessage, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
+import { errorResponse, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
 
 export const GET: APIRoute = async ({ url }) => {
 	const gid = url.searchParams.get("gid")?.trim();
@@ -17,11 +17,6 @@ export const GET: APIRoute = async ({ url }) => {
 		return jsonNoStore(result);
 	} catch (error) {
 		logApiError("exhentai.torrent", error, { gid });
-		const message = getErrorMessage(error, "Failed to fetch ExHentai torrent data");
-		if (message === "Torrent page not found") {
-			return jsonError(404, message);
-		}
-
-		return jsonError(500, message);
+		return errorResponse(error, "Failed to fetch ExHentai torrent data");
 	}
 };

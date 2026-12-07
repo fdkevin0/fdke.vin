@@ -1,4 +1,5 @@
 export const RADAR_BASE_URL = "https://api.cloudflare.com/client/v4/radar";
+const RADAR_TIMEOUT_MS = 10_000;
 
 /**
  * Radar's documented error codes, mapped to the status we surface. Radar
@@ -74,6 +75,7 @@ export async function radarGet<T>(
 			Authorization: `Bearer ${options.token}`,
 			Accept: "application/json",
 		},
+		signal: AbortSignal.timeout(RADAR_TIMEOUT_MS),
 	});
 
 	const envelope = (await response.json().catch(() => null)) as RadarEnvelope<T> | null;

@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { jsonError, readJson } from "@/lib/api/http";
+import { readJson } from "@/lib/api/http";
 import { type ApiScope, apiScopeSchema } from "@/lib/api/tokens/scopes";
-import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 
 export interface TokenWriteInput {
 	name: string;
@@ -26,16 +25,6 @@ const tokenWriteSchema = z.object({
 			return z.NEVER;
 		}),
 });
-
-export function requireAccessUser(
-	user: CloudflareAccessUser | null,
-): CloudflareAccessUser | Response {
-	if (!user) {
-		return jsonError(401, "Unauthorized");
-	}
-
-	return user;
-}
 
 export async function readTokenWriteInput(request: Request): Promise<TokenWriteInput | Response> {
 	return readJson(request, tokenWriteSchema);

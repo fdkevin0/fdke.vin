@@ -19,9 +19,16 @@ export interface EmailSummary {
 
 export async function listEmails(): Promise<EmailSummary[]> {
 	const bucket = await getEmailBucket();
-	const listed = await bucket.list({ prefix: "emails/" });
+	const objects: R2Object[] = [];
+	let cursor: string | undefined;
 
-	return listed.objects.map((object) => {
+	do {
+		const listed = await bucket.list({ prefix: "emails/", ...(cursor ? { cursor } : {}) });
+		objects.push(...listed.objects);
+		cursor = listed.truncated ? listed.cursor : undefined;
+	} while (cursor);
+
+	return objects.map((object) => {
 		const metadata = object.customMetadata as unknown as EmailMetadata | undefined;
 		const keyParts = object.key.split("/")[1]?.split(".");
 		const dateStr = metadata?.date || "";

@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import CopyButton from "@/components/ui/CopyButton.astro";
 import PageLayout from "@/layouts/Base.astro";
-import { getEdgeCache } from "@/lib/cloudflare-runtime";
+import { getEdgeCache, runInBackground } from "@/lib/cloudflare-runtime";
 import { readConnection } from "@/lib/network/connection";
 import { LOOKUP_HOST, lookupResponse } from "@/lib/network/handler";
 import type { IpProfile } from "@/lib/network/profile";
@@ -13,7 +13,7 @@ export const prerender = false;
 
 const connection = readConnection(Astro.request);
 const query = Astro.url.searchParams.get("q")?.trim() ?? "";
-const target = query ? parseLookupTarget(encodeURIComponent(query)) : null;
+const target = query ? parseLookupTarget(query) : null;
 const ownAddress = !query || (target?.kind === "ip" && target.ip === parseIp(connection.ip));
 let cards = ownAddress ? [addressView(connection)] : [];
 let error = "";
@@ -34,6 +34,9 @@ if (!ownAddress) {
 				{
 					token: env.RADAR_API_TOKEN,
 					cache: getEdgeCache(),
+					waitUntil: (promise) => {
+						void runInBackground(promise);
+					},
 				},
 			);
 			if (!response.ok) {

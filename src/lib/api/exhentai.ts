@@ -1,4 +1,7 @@
+import { HttpError } from "@/lib/api/http";
 import { getCloudflareEnv } from "@/lib/cloudflare-runtime";
+
+const UPSTREAM_TIMEOUT_MS = 10_000;
 
 export interface TorrentInfo {
 	title?: string;
@@ -25,7 +28,7 @@ export async function getExhentaiTorrentInfo(gid: string, token: string): Promis
 }
 
 async function getExhentaiCookie(): Promise<string> {
-	const runtimeEnv = await getCloudflareEnv<{ EXHENTAI_COOKIE?: string }>();
+	const runtimeEnv = await getCloudflareEnv<Env>();
 	const cookie = runtimeEnv.EXHENTAI_COOKIE?.trim();
 
 	if (!cookie) {
@@ -33,6 +36,28 @@ async function getExhentaiCookie(): Promise<string> {
 	}
 
 	return cookie;
+}
+
+/** Reassemble text chunks split across streaming HTMLRewriter boundaries. */
+function onBufferedText(
+	handler: (value: string) => void,
+	onElement?: (element: Element) => void,
+): HTMLRewriterElementContentHandlers {
+	let buffer = "";
+	return {
+		element(element) {
+			buffer = "";
+			onElement?.(element);
+		},
+		text(chunk) {
+			buffer += chunk.text;
+			if (chunk.lastInTextNode) {
+				const value = buffer.trim();
+				buffer = "";
+				if (value) handler(value);
+			}
+		},
+	};
 }
 
 class TorrentParser {
@@ -44,26 +69,27 @@ class TorrentParser {
 
 	async init(link: string): Promise<void> {
 		if (!link) {
-			throw new Error("Invalid link: link cannot be empty");
+			throw new HttpError(400, "Invalid link: link cannot be empty");
 		}
 
-		const html = await this.sendRequest(link);
-		await this.parseTorrentInfo(html);
+		const response = await this.sendRequest(link);
+		await this.parseTorrentInfo(response);
 	}
 
 	getInfo(): TorrentInfo {
 		return structuredClone(this.info);
 	}
 
-	private async parseTorrentInfo(html: string): Promise<void> {
+	private async parseTorrentInfo(response: Response): Promise<void> {
 		const info: TorrentInfo = {
 			torrents: [],
 		};
+		let title = "";
 
-		await new HTMLRewriter()
+		const transformed = new HTMLRewriter()
 			.on("h1", {
-				text(text) {
-					info.title = `${info.title ?? ""}${text.text}`;
+				text(chunk) {
+					title += chunk.text;
 				},
 			})
 			.on("form input[name='gtid']", {
@@ -72,99 +98,95 @@ class TorrentParser {
 					info.torrents.push(torrentId ? { torrentId } : {});
 				},
 			})
-			.on("form tr:first-child > td:nth-child(1) span:nth-child(2)", {
-				text(text) {
+			.on(
+				"form tr:first-child > td:nth-child(1) span:nth-child(2)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = text.text.trim();
-					if (torrent && value) {
-						torrent.postedDate = value;
-					}
-				},
-			})
-			.on("form tr:first-child > td:nth-child(2)", {
-				text(text) {
+					if (torrent) torrent.postedDate = value;
+				}),
+			)
+			.on(
+				"form tr:first-child > td:nth-child(2)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = text.text.trim();
-					if (torrent && value) {
-						torrent.size = value;
-					}
-				},
-			})
-			.on("form tr:first-child > td:nth-child(4)", {
-				text(text) {
+					if (torrent) torrent.size = value;
+				}),
+			)
+			.on(
+				"form tr:first-child > td:nth-child(4)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = Number.parseInt(text.text.trim(), 10);
-					if (torrent && Number.isFinite(value)) {
-						torrent.seeds = value;
-					}
-				},
-			})
-			.on("form tr:first-child > td:nth-child(5)", {
-				text(text) {
+					const parsed = Number.parseInt(value, 10);
+					if (torrent && Number.isFinite(parsed)) torrent.seeds = parsed;
+				}),
+			)
+			.on(
+				"form tr:first-child > td:nth-child(5)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = Number.parseInt(text.text.trim(), 10);
-					if (torrent && Number.isFinite(value)) {
-						torrent.peers = value;
-					}
-				},
-			})
-			.on("form tr:first-child > td:nth-child(6)", {
-				text(text) {
+					const parsed = Number.parseInt(value, 10);
+					if (torrent && Number.isFinite(parsed)) torrent.peers = parsed;
+				}),
+			)
+			.on(
+				"form tr:first-child > td:nth-child(6)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = Number.parseInt(text.text.trim(), 10);
-					if (torrent && Number.isFinite(value)) {
-						torrent.downloads = value;
-					}
-				},
-			})
-			.on("form tr:nth-child(2) > td:nth-child(1)", {
-				text(text) {
+					const parsed = Number.parseInt(value, 10);
+					if (torrent && Number.isFinite(parsed)) torrent.downloads = parsed;
+				}),
+			)
+			.on(
+				"form tr:nth-child(2) > td:nth-child(1)",
+				onBufferedText((value) => {
 					const torrent = info.torrents.at(-1);
-					const value = text.text.trim();
-					if (torrent && value) {
-						torrent.uploader = value;
-					}
-				},
-			})
-			.on("form tr td a[onclick]", {
-				text(text) {
-					const torrent = info.torrents.at(-1);
-					const value = text.text.trim();
-					if (torrent && value) {
-						torrent.torrentName = value;
-					}
-				},
-				element(element) {
-					const torrent = info.torrents.at(-1);
-					const href = element.getAttribute("href");
-					if (torrent && href) {
-						torrent.torrentUrl = href;
-					}
-				},
-			})
-			.transform(new Response(html))
-			.text();
+					if (torrent) torrent.uploader = value;
+				}),
+			)
+			.on(
+				"form tr td a[onclick]",
+				onBufferedText(
+					(value) => {
+						const torrent = info.torrents.at(-1);
+						if (torrent) torrent.torrentName = value;
+					},
+					(element) => {
+						const torrent = info.torrents.at(-1);
+						const href = element.getAttribute("href");
+						if (torrent && href) torrent.torrentUrl = href;
+					},
+				),
+			)
+			.transform(response);
+
+		if (transformed.body) {
+			await transformed.body.pipeTo(new WritableStream());
+		}
+
+		const trimmedTitle = title.trim();
+		if (trimmedTitle) info.title = trimmedTitle;
 
 		this.info = info;
 	}
 
-	private async sendRequest(url: string): Promise<string> {
+	private async sendRequest(url: string): Promise<Response> {
 		const response = await fetch(url, {
 			headers: {
 				cookie: this.cookie,
 				"User-Agent": USER_AGENT,
 			},
+			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
 		});
 
 		if (response.status === 404) {
-			throw new Error("Torrent page not found");
+			throw new HttpError(404, "Torrent page not found");
 		}
 
 		if (!response.ok) {
-			throw new Error(`Failed to load torrent data: HTTP ${response.status}`);
+			throw new HttpError(502, `Failed to load torrent data: HTTP ${response.status}`);
 		}
 
-		return response.text();
+		return response;
 	}
 }
 

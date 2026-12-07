@@ -226,6 +226,24 @@ describe("failure modes", () => {
 		expect(response.status).toBe(422);
 	});
 
+	it("decodes a percent-encoded IPv6 segment at the HTTP boundary", async () => {
+		const { fetchImpl, urls } = radarFetch();
+		const response = await handleLookupHostRequest(get("/2606%3A4700%3A%3A1111"), {
+			token: "t",
+			fetchImpl,
+		});
+
+		expect(response.status).toBe(200);
+		expect(urls[0]).toContain("ip=2606%3A4700%3A%3A1111");
+	});
+
+	it("returns 400 usage on malformed percent-encoding instead of throwing URIError", async () => {
+		const response = await handleLookupHostRequest(get("/%E0%A4%A"), { token: "t" });
+
+		expect(response.status).toBe(400);
+		expect(await response.text()).toContain("curl ip.fdke.vin/1.1.1.1");
+	});
+
 	it("answers unparseable input with usage rather than a guess", async () => {
 		const response = await handleLookupHostRequest(get("/not%20a%20host"), { token: "t" });
 

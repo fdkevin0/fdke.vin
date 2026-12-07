@@ -1,8 +1,23 @@
 import type { z } from "zod";
+import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 
 const NO_STORE_HEADERS = {
 	"Cache-Control": "no-store",
 };
+
+/**
+ * Domain error carrying an explicit HTTP status code so API boundaries map
+ * failures by type instead of matching error-message substrings.
+ */
+export class HttpError extends Error {
+	readonly status: number;
+
+	constructor(status: number, message: string) {
+		super(message);
+		this.name = "HttpError";
+		this.status = status;
+	}
+}
 
 export function json(data: unknown, init?: ResponseInit): Response {
 	return new Response(JSON.stringify(data), {
@@ -26,6 +41,22 @@ export function jsonNoStore(data: unknown, init?: ResponseInit): Response {
 
 export function jsonError(status: number, error: string): Response {
 	return jsonNoStore({ error }, { status });
+}
+
+export function errorResponse(error: unknown, fallback: string, defaultStatus = 500): Response {
+	if (error instanceof HttpError) {
+		return jsonError(error.status, error.message);
+	}
+	return jsonError(defaultStatus, getErrorMessage(error, fallback));
+}
+
+export function requireAccessUser(
+	user: CloudflareAccessUser | null,
+): CloudflareAccessUser | Response {
+	if (!user) {
+		return jsonError(401, "Unauthorized");
+	}
+	return user;
 }
 
 /** Parse and validate a JSON request body at the HTTP boundary. */

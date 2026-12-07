@@ -71,11 +71,12 @@ describe("parseLookupTarget", () => {
 		expect(parseLookupTarget("github.com")).toEqual({ kind: "hostname", hostname: "github.com" });
 	});
 
-	it("decodes a percent-encoded IPv6 segment", () => {
-		expect(parseLookupTarget("2606%3A4700%3A%3A1111")).toEqual({
+	it("canonicalizes a decoded IPv6 target and rejects undecoded percent-encoding", () => {
+		expect(parseLookupTarget("2606:4700:4700:0:0:0:0:1111")).toEqual({
 			kind: "ip",
-			ip: "2606:4700::1111",
+			ip: "2606:4700:4700::1111",
 		});
+		expect(parseLookupTarget("2606%3A4700%3A%3A1111")).toBeNull();
 	});
 
 	it("returns null for input that is neither", () => {

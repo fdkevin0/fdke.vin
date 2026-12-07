@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { HttpError } from "@/lib/api/http";
+
+const UPSTREAM_TIMEOUT_MS = 10_000;
 
 type DlsiteLocale = "ja_JP" | "zh_CN" | "zh_TW" | "en_US";
 
@@ -95,7 +98,7 @@ export async function getDlsiteWorkInfo(code: string, locale?: DlsiteLocale) {
 
 	const response = await dlsite.fetchProductPage();
 	if (!response.ok) {
-		throw new Error("DLsite scrape shield encountered");
+		throw new HttpError(503, "DLsite scrape shield encountered");
 	}
 
 	return dlsite.parseProductWork(response);
@@ -135,7 +138,7 @@ function toManiaxWorkInfo(info: DlsiteProductInfo): DlsiteWorkInfo {
 		scenario_by: mapCreators(info.creaters.scenario_by),
 		illust_by: mapCreators(info.creaters.illust_by),
 		voice_by: mapCreators(info.creaters.voice_by),
-		cover_url: coverUrl.startsWith("//") ? `https${coverUrl}` : coverUrl,
+		cover_url: coverUrl.startsWith("//") ? `https:${coverUrl}` : coverUrl,
 	};
 }
 
@@ -163,11 +166,12 @@ class DLsiteClient {
 				headers: {
 					"User-Agent": USER_AGENT,
 				},
+				signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
 			},
 		);
 
 		if (!response.ok) {
-			throw new Error(`DLsite API request failed with status ${response.status}`);
+			throw new HttpError(502, `DLsite API request failed with status ${response.status}`);
 		}
 
 		const data = z
@@ -175,7 +179,7 @@ class DLsiteClient {
 			.safeParse(await response.json().catch(() => null));
 		const firstProduct = data.success ? data.data[0] : undefined;
 		if (!firstProduct) {
-			throw new Error("DLsite API returned empty or malformed data");
+			throw new HttpError(502, "DLsite API returned empty or malformed data");
 		}
 
 		return firstProduct;
@@ -186,6 +190,7 @@ class DLsiteClient {
 			headers: {
 				"User-Agent": USER_AGENT,
 			},
+			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
 		});
 	}
 
@@ -196,35 +201,62 @@ class DLsiteClient {
 			author: [],
 		};
 
-		await new HTMLRewriter()
+		let workName = "";
+		let makerName = "";
+		let categoryBuffer = "";
+		let genreBuffer = "";
+
+		const transformed = new HTMLRewriter()
 			.on("h1#work_name", {
-				text(text) {
-					result.work_name = `${result.work_name ?? ""}${text.text}`;
+				text(chunk) {
+					workName += chunk.text;
 				},
 			})
 			.on("span.maker_name a", {
-				text(text) {
-					result.maker_name = `${result.maker_name ?? ""}${text.text}`;
+				text(chunk) {
+					makerName += chunk.text;
 				},
 			})
 			.on("div.work_genre#category_type a", {
-				text(text) {
-					const value = text.text.trim();
-					if (value) {
-						result.category_type.push(value);
+				element() {
+					categoryBuffer = "";
+				},
+				text(chunk) {
+					categoryBuffer += chunk.text;
+					if (chunk.lastInTextNode) {
+						const value = categoryBuffer.trim();
+						categoryBuffer = "";
+						if (value) {
+							result.category_type.push(value);
+						}
 					}
 				},
 			})
 			.on("div.main_genre a", {
-				text(text) {
-					const value = text.text.trim();
-					if (value) {
-						result.main_genre.push(value);
+				element() {
+					genreBuffer = "";
+				},
+				text(chunk) {
+					genreBuffer += chunk.text;
+					if (chunk.lastInTextNode) {
+						const value = genreBuffer.trim();
+						genreBuffer = "";
+						if (value) {
+							result.main_genre.push(value);
+						}
 					}
 				},
 			})
-			.transform(response)
-			.text();
+			.transform(response);
+
+		if (transformed.body) {
+			await transformed.body.pipeTo(new WritableStream());
+		}
+
+		const trimmedWorkName = workName.trim();
+		if (trimmedWorkName) result.work_name = trimmedWorkName;
+		const trimmedMakerName = makerName.trim();
+		if (trimmedMakerName) result.maker_name = trimmedMakerName;
 
 		return result;
 	}

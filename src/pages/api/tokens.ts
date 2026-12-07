@@ -1,8 +1,14 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { getErrorMessage, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
-import { readTokenWriteInput, requireAccessUser } from "@/lib/api/tokens/request";
+import {
+	getErrorMessage,
+	jsonError,
+	jsonNoStore,
+	logApiError,
+	requireAccessUser,
+} from "@/lib/api/http";
+import { readTokenWriteInput } from "@/lib/api/tokens/request";
 import { createApiToken, listApiTokensForUser } from "@/lib/api/tokens/storage";
 
 export const GET: APIRoute = async ({ locals }) => {

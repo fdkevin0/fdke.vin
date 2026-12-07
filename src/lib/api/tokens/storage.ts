@@ -5,6 +5,11 @@ import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 import { requireCloudflareEnv, runInBackground } from "@/lib/cloudflare-runtime";
 import { sha256Hex } from "@/lib/crypto";
 
+const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
+
+const TOKEN_COLUMNS =
+	"id, owner_uid, owner_email, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id, token_hash";
+
 export interface StoredApiToken {
 	id: string;
 	ownerUid: string;
@@ -50,7 +55,7 @@ export async function listApiTokensForUser(user: CloudflareAccessUser): Promise<
 	const db = await getApiTokensDb();
 	const result = await db
 		.prepare(
-			`SELECT id, owner_uid, owner_email, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id, token_hash
+			`SELECT ${TOKEN_COLUMNS}
 			 FROM api_tokens
 			 WHERE owner_uid = ?
 			 ORDER BY created_at DESC`,
@@ -122,27 +127,17 @@ export async function updateApiToken(options: {
 	const db = await getApiTokensDb();
 	const now = new Date().toISOString();
 
-	const existing = await getOwnedTokenRow(user, tokenId);
-	if (!existing) {
-		return null;
-	}
-
-	await db
+	const updated = await db
 		.prepare(
 			`UPDATE api_tokens
 			 SET name = ?, scopes = ?, expires_at = ?, updated_at = ?
-			 WHERE id = ? AND owner_uid = ?`,
+			 WHERE id = ? AND owner_uid = ?
+			 RETURNING ${TOKEN_COLUMNS}`,
 		)
 		.bind(name, JSON.stringify(scopes), expiresAt, now, tokenId, user.uid ?? user.email)
-		.run();
+		.first<TokenRow>();
 
-	return {
-		...mapTokenRow(existing),
-		name,
-		scopes,
-		expiresAt,
-		updatedAt: now,
-	};
+	return updated ? mapTokenRow(updated) : null;
 }
 
 export async function revokeApiToken(
@@ -150,13 +145,8 @@ export async function revokeApiToken(
 	tokenId: string,
 ): Promise<boolean> {
 	const db = await getApiTokensDb();
-	const existing = await getOwnedTokenRow(user, tokenId);
-	if (!existing) {
-		return false;
-	}
-
 	const now = new Date().toISOString();
-	await db
+	const result = await db
 		.prepare(
 			`UPDATE api_tokens
 			 SET revoked_at = ?, updated_at = ?
@@ -165,19 +155,19 @@ export async function revokeApiToken(
 		.bind(now, now, tokenId, user.uid ?? user.email)
 		.run();
 
-	return true;
+	return (result.meta.changes ?? 0) > 0;
 }
 
 export async function rotateApiToken(options: {
 	user: CloudflareAccessUser;
 	tokenId: string;
 }): Promise<CreatedApiToken | null> {
-	const existing = await getOwnedTokenRow(options.user, options.tokenId);
+	const db = await getApiTokensDb();
+	const existing = await getOwnedTokenRow(db, options.user, options.tokenId);
 	if (!existing) {
 		return null;
 	}
 
-	const db = await getApiTokensDb();
 	const now = new Date().toISOString();
 	const generated = await generateApiToken();
 	const scopes = parseStoredScopes(existing.scopes);
@@ -262,15 +252,18 @@ export async function verifyApiToken(
 		return null;
 	}
 
-	// Off the critical path, but `void` alone let the runtime cancel it once the
-	// response was sent, so last-used timestamps went missing at random.
-	const now = new Date().toISOString();
-	await runInBackground(
-		db
-			.prepare("UPDATE api_tokens SET last_used_at = ?, updated_at = ? WHERE id = ?")
-			.bind(now, now, result.id)
-			.run(),
-	);
+	// Throttle last_used_at writes so high-frequency API calls don't amplify D1 writes.
+	const nowMs = Date.now();
+	const lastUsedMs = result.last_used_at ? new Date(result.last_used_at).getTime() : Number.NaN;
+	if (!Number.isFinite(lastUsedMs) || nowMs - lastUsedMs >= LAST_USED_THROTTLE_MS) {
+		const now = new Date(nowMs).toISOString();
+		await runInBackground(
+			db
+				.prepare("UPDATE api_tokens SET last_used_at = ?, updated_at = ? WHERE id = ?")
+				.bind(now, now, result.id)
+				.run(),
+		);
+	}
 
 	return {
 		token: mapTokenRow(result),
@@ -288,13 +281,13 @@ async function getApiTokensDb(): Promise<D1Database> {
 }
 
 async function getOwnedTokenRow(
+	db: D1Database,
 	user: CloudflareAccessUser,
 	tokenId: string,
 ): Promise<TokenRow | null> {
-	const db = await getApiTokensDb();
 	const result = await db
 		.prepare(
-			`SELECT id, owner_uid, owner_email, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id, token_hash
+			`SELECT ${TOKEN_COLUMNS}
 			 FROM api_tokens
 			 WHERE id = ? AND owner_uid = ?
 			 LIMIT 1`,

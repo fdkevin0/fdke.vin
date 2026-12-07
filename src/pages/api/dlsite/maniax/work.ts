@@ -2,7 +2,7 @@ export const prerender = false;
 
 import type { APIRoute } from "astro";
 import { getDlsiteWorkInfo, parseDlsiteLocale } from "@/lib/api/dlsite";
-import { getErrorMessage, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
+import { errorResponse, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
 
 export const GET: APIRoute = async ({ url }) => {
 	const code = url.searchParams.get("code")?.trim();
@@ -21,11 +21,6 @@ export const GET: APIRoute = async ({ url }) => {
 		return jsonNoStore(result);
 	} catch (error) {
 		logApiError("dlsite.maniax.work", error, { code, locale: locale ?? null });
-		const message = getErrorMessage(error, "Failed to fetch DLsite work");
-		if (message === "DLsite scrape shield encountered") {
-			return jsonError(503, message);
-		}
-
-		return jsonError(500, message);
+		return errorResponse(error, "Failed to fetch DLsite work");
 	}
 };

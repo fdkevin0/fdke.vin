@@ -75,9 +75,9 @@ export function parseHostname(value: string): string | null {
 	return hostname;
 }
 
-/** Parse one path segment, e.g. `1.1.1.1` or `github.com`. */
+/** Parse one already-decoded target string, e.g. `1.1.1.1`, `2606:4700::1111`, or `github.com`. */
 export function parseLookupTarget(segment: string): LookupTarget | null {
-	const value = decodeURIComponent(segment).trim();
+	const value = segment.trim();
 	if (!value) return null;
 
 	const ip = parseIp(value);

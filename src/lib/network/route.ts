@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import type { APIRoute } from "astro";
 import { getErrorMessage, json, jsonError, logApiError } from "@/lib/api/http";
 import { getEdgeCache } from "@/lib/cloudflare-runtime";
@@ -48,7 +48,9 @@ export function radarGroupRoute<T>(
 			const response = json(snapshot, {
 				headers: { "Cache-Control": `public, max-age=${maxAgeSeconds}` },
 			});
-			if (request.method === "GET" && response.ok) await cache?.put(request, response.clone());
+			if (request.method === "GET" && response.ok && cache) {
+				waitUntil(cache.put(request, response.clone()));
+			}
 			return response;
 		} catch (error) {
 			logApiError(`network.${name}`, error);

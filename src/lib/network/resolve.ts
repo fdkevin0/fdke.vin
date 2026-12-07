@@ -8,6 +8,7 @@
  * and spends no Radar budget.
  */
 const DOH_URL = "https://1.1.1.1/dns-query";
+const DOH_TIMEOUT_MS = 10_000;
 
 /** A and AAAA, so a hostname lookup reports both families in one answer. */
 const RECORD_TYPES = [
@@ -51,6 +52,7 @@ export async function resolveHostname(
 
 			const response = await doFetch(url.toString(), {
 				headers: { Accept: "application/dns-json" },
+				signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
 			});
 			if (!response.ok) return [];
 

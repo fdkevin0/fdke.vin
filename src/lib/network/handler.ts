@@ -88,7 +88,14 @@ export async function handleLookupHostRequest(
 		return connectionResponse(readConnection(request), asJson, detail);
 	}
 
-	const target = parseLookupTarget(segment);
+	let decodedSegment: string;
+	try {
+		decodedSegment = decodeURIComponent(segment);
+	} catch {
+		return usageResponse();
+	}
+
+	const target = parseLookupTarget(decodedSegment);
 	if (!target) return usageResponse();
 
 	if (format === "html") {
