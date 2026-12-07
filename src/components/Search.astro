@@ -1,7 +1,5 @@
 ---
 // Heavy inspiration taken from Astro Starlight -> https://github.com/withastro/starlight/blob/main/packages/starlight/components/Search.astro
-
-import "@/styles/blocks/search.css";
 ---
 
 <site-search class="ms-auto" id="search">
@@ -63,6 +61,7 @@ import "@/styles/blocks/search.css";
 		#dialogFrame: HTMLDivElement | null;
 		#openBtn: HTMLButtonElement | null;
 		#controller: AbortController;
+		#pagefindPromise: Promise<void> | null = null;
 
 		constructor() {
 			super();
@@ -93,20 +92,52 @@ import "@/styles/blocks/search.css";
 			} else {
 				console.warn("Dialog not found");
 			}
+		}
 
-			// only add pagefind in production
-			if (import.meta.env.DEV) return;
-			const onIdle = window.requestIdleCallback || ((cb) => setTimeout(cb, 1));
-			onIdle(async () => {
-				const { PagefindUI } = await import("@pagefind/default-ui");
-				new PagefindUI({
-					baseUrl: import.meta.env.BASE_URL,
-					bundlePath: import.meta.env.BASE_URL.replace(/\/$/, "") + "/pagefind/",
-					element: "#cactus__search",
-					showImages: false,
-					showSubResults: true,
-				});
+		#loadStylesheet(href: string): Promise<void> {
+			if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) {
+				return Promise.resolve();
+			}
+			return new Promise((resolve) => {
+				const link = document.createElement("link");
+				link.rel = "stylesheet";
+				link.href = href;
+				link.addEventListener("load", () => resolve(), { once: true });
+				link.addEventListener("error", () => resolve(), { once: true });
+				document.head.appendChild(link);
 			});
+		}
+
+		#ensurePagefind(): Promise<void> {
+			if (import.meta.env.DEV) return Promise.resolve();
+			if (!this.#pagefindPromise) {
+				const bundlePath = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/pagefind/`;
+				this.#pagefindPromise = Promise.all([
+					import("@pagefind/default-ui"),
+					import("@/styles/blocks/search.css?inline"),
+					this.#loadStylesheet(`${bundlePath}pagefind-ui.css`),
+				])
+					.then(([{ PagefindUI }, { default: themeCss }]) => {
+						if (!document.querySelector("style[data-search-theme]")) {
+							const style = document.createElement("style");
+							style.dataset.searchTheme = "";
+							style.textContent = themeCss;
+							document.head.appendChild(style);
+						}
+						new PagefindUI({
+							baseUrl: import.meta.env.BASE_URL,
+							bundlePath,
+							element: "#cactus__search",
+							showImages: false,
+							showSubResults: true,
+						});
+					})
+					.catch((error) => {
+						this.#pagefindPromise = null;
+						throw error;
+					});
+			}
+			return this.#pagefindPromise;
 		}
 
 		connectedCallback() {
@@ -125,9 +156,13 @@ import "@/styles/blocks/search.css";
 			}
 
 			this.#dialog.showModal();
-			this.querySelector("input")?.focus();
 			event?.stopPropagation();
 			window.addEventListener("click", this.onWindowClick, { signal: this.#controller.signal });
+			void this.#ensurePagefind().then(() => {
+				if (this.#dialog?.open) {
+					this.querySelector("input")?.focus();
+				}
+			});
 		};
 
 		closeModal = () => this.#dialog?.close();

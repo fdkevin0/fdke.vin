@@ -1,8 +1,9 @@
 ---
-import { render } from "astro:content";
+import { type CollectionEntry, render } from "astro:content";
+import type { MarkdownHeading } from "astro";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
-import { getPostBySlug, getPostsByLang, getUniqueTags, groupPostsByYear } from "@/data/post";
+import { getAllPosts, getPostsByLang, getUniqueTags, groupPostsByYear } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
 import PostLayout from "@/layouts/BlogPost.astro";
 import {
@@ -16,7 +17,9 @@ import {
 	getTagsIndexPath,
 	hasExplicitSiteLang,
 	SITE_LANGS,
+	type SiteLang,
 } from "@/lib/i18n";
+import { resolvePostBySlug, resolveTranslationsByLang } from "@/lib/post";
 import { collectionDateSort } from "@/utils/date";
 
 export const prerender = false;
@@ -37,7 +40,10 @@ let pageContent:
 	  }
 	| {
 			Content: Awaited<ReturnType<typeof render>>["Content"];
-			post: NonNullable<Awaited<ReturnType<typeof getPostBySlug>>>;
+			headings: MarkdownHeading[];
+			post: CollectionEntry<"post">;
+			remarkPluginFrontmatter: Record<string, unknown>;
+			translations: Record<SiteLang, CollectionEntry<"post"> | undefined>;
 			type: "post";
 	  };
 
@@ -79,14 +85,16 @@ if (isListing) {
 		uniqueTags: getUniqueTags(allPosts).slice(0, MAX_TAGS),
 	};
 } else {
-	const post = await getPostBySlug(blogLang, slugParam);
+	const allPosts = await getAllPosts();
+	const post = resolvePostBySlug(allPosts, blogLang, slugParam);
 
 	if (!post) {
 		return Astro.rewrite("/404");
 	}
 
-	const { Content } = await render(post);
-	pageContent = { Content, post, type: "post" };
+	const { Content, headings, remarkPluginFrontmatter } = await render(post);
+	const translations = resolveTranslationsByLang(allPosts, post);
+	pageContent = { Content, headings, post, remarkPluginFrontmatter, translations, type: "post" };
 }
 
 const langMeta = getSiteLangMeta(blogLang);
@@ -115,7 +123,12 @@ const descYearKeys =
 
 {
 	pageContent.type === "post" ? (
-		<PostLayout post={pageContent.post}>
+		<PostLayout
+			headings={pageContent.headings}
+			post={pageContent.post}
+			remarkPluginFrontmatter={pageContent.remarkPluginFrontmatter}
+			translations={pageContent.translations}
+		>
 			<pageContent.Content />
 		</PostLayout>
 	) : (

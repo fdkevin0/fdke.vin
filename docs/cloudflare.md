@@ -5,7 +5,7 @@ Use this guide for Workers runtime code, bindings, authentication, utility tools
 ## Repository integration
 
 - The site uses the `@astrojs/cloudflare` adapter; bindings (`DATABASE`, `AP_BUCKET`, `EMAIL_BUCKET`, `AP_FEDIFY_KV`, `FEED_COORDINATOR`, queues, and `AI`) are configured in [wrangler.jsonc](../wrangler.jsonc).
-- Server-side bindings use `import { env } from "cloudflare:workers"` or the dynamic helpers in [cloudflare-runtime.ts](../src/lib/cloudflare-runtime.ts) (`getCloudflareEnv`, `requireCloudflareEnv`, `runInBackground`, `getEdgeCache`). Build/server schema variables (`CLOUDFLARE_TEAM_DOMAIN`, `CLOUDFLARE_POLICY_AUD`, and optional Webmention variables) are declared in [astro.config.ts](../astro.config.ts) and accessed via `astro:env/server`. `Astro.locals.runtime.env` is not supported.
+- Server-side bindings use `import { env } from "cloudflare:workers"` or the dynamic helpers in [cloudflare-runtime.ts](../src/lib/cloudflare-runtime.ts) (`getCloudflareEnv`, `requireCloudflareEnv`, `runInBackground`, `getEdgeCache`). Build/server schema variables (`CLOUDFLARE_TEAM_DOMAIN`, `CLOUDFLARE_POLICY_AUD`, plus optional client-side `WEBMENTION_URL`/`WEBMENTION_PINGBACK`) are declared in [astro.config.ts](../astro.config.ts) and accessed via `astro:env/server` or `astro:env/client`. `Astro.locals.runtime.env` is not supported.
 - `worker-configuration.d.ts` is generated deterministically from [wrangler.jsonc](../wrangler.jsonc) (including `secrets.required`) via `pnpm run types` and verified by `wrangler types --check`. Optional feature secrets not required on production (such as `EXHENTAI_COOKIE`) are declared as optional properties on `Cloudflare.Env` in [src/env.d.ts](../src/env.d.ts).
 - See [Contributing](../CONTRIBUTING.md#development) for local commands. Deployment uses `pnpm exec wrangler deploy` when deployment is authorized.
 
@@ -19,7 +19,7 @@ Use this guide for Workers runtime code, bindings, authentication, utility tools
   - `/api/dlsite/*` (`api.dlsite.read`): DLsite product metadata scraper ([dlsite.ts](../src/lib/api/dlsite.ts)).
   - `/api/exhentai/*` (`api.exhentai.read`): ExHentai gallery and torrent scraper ([exhentai.ts](../src/lib/api/exhentai.ts), [torrent.ts](../src/pages/api/exhentai/torrent.ts)); requires runtime secret `EXHENTAI_COOKIE`.
 - **Token storage**: Tokens are hashed with SHA-256 ([crypto.ts](../src/lib/api/tokens/crypto.ts)) and stored in `api_tokens` ([0002_api_tokens.sql](../migrations/0002_api_tokens.sql); `api_token_audit_events` is dropped in [0006_drop_unused_tables.sql](../migrations/0006_drop_unused_tables.sql)). Tokens are managed from `/dashboard/api-management` (`GET/POST /api/tokens`, `PATCH/DELETE /api/tokens/[id]`, `POST /api/tokens/[id]/rotate`), and `last_used_at` is updated asynchronously via `runInBackground`.
-- **Local development**: In `import.meta.env.DEV`, middleware supplies a mock Access user (`dev@fdke.vin`) unless the route has a required API scope and the request sends an `Authorization: Bearer` header.
+- **Local development**: In `import.meta.env.DEV`, middleware supplies a mock Access user (`local-dev@example.com`) unless the route has a required API scope and the request sends an `Authorization: Bearer` header.
 - The lookup host (`ip.fdke.vin`) runs ahead of Astro and has its own public handler; see [Network](network.md).
 
 ## Utility tools

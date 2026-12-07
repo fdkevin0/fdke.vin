@@ -9,9 +9,11 @@ import {
 } from "@/lib/cloudflare-access";
 import {
 	DEFAULT_SITE_LANG,
+	getAcceptLanguageSiteLang,
 	getCountrySiteLang,
-	getSiteLangOrDefault,
+	normalizeSiteLang,
 	SITE_LANG_COOKIE_KEY,
+	SITE_LANG_QUERY_KEY,
 } from "@/lib/i18n";
 import { getRequiredApiScope, routeNeedsAuth } from "@/lib/protected-routes";
 
@@ -24,17 +26,47 @@ function createAuthRedirect(url: URL): Response {
 
 /** Resolves the reader's language before anything else needs it. */
 const localeMiddleware = defineMiddleware(async (context, next) => {
-	const requestHeaders = !context.isPrerendered ? context.request.headers : null;
-	context.locals.siteCountry = requestHeaders?.get("cf-ipcountry") ?? null;
+	if (context.isPrerendered) {
+		context.locals.siteCountry = null;
+		context.locals.siteDefaultLang = DEFAULT_SITE_LANG;
+		return next();
+	}
 
-	const siteLangCookie = !context.isPrerendered
-		? context.cookies.get(SITE_LANG_COOKIE_KEY)?.value
-		: undefined;
-	context.locals.siteDefaultLang = siteLangCookie
-		? getSiteLangOrDefault(siteLangCookie)
-		: context.isPrerendered
-			? DEFAULT_SITE_LANG
-			: getCountrySiteLang(context.locals.siteCountry ?? undefined);
+	const requestHeaders = context.request.headers;
+	const country = requestHeaders.get("cf-ipcountry");
+	context.locals.siteCountry = country;
+
+	const explicitLang = normalizeSiteLang(
+		context.url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined,
+	);
+	const rawCookie = context.cookies.get(SITE_LANG_COOKIE_KEY)?.value;
+	const cookieLang = normalizeSiteLang(rawCookie);
+	const cookieOptions = {
+		path: "/",
+		maxAge: 31_536_000,
+		sameSite: "lax" as const,
+		secure: context.url.protocol === "https:",
+	};
+
+	if (explicitLang) {
+		context.locals.siteDefaultLang = explicitLang;
+		if (rawCookie !== explicitLang) {
+			context.cookies.set(SITE_LANG_COOKIE_KEY, explicitLang, cookieOptions);
+		}
+		return next();
+	}
+
+	if (cookieLang) {
+		context.locals.siteDefaultLang = cookieLang;
+		if (rawCookie !== cookieLang) {
+			context.cookies.set(SITE_LANG_COOKIE_KEY, cookieLang, cookieOptions);
+		}
+		return next();
+	}
+
+	context.locals.siteDefaultLang =
+		getAcceptLanguageSiteLang(requestHeaders.get("accept-language")) ??
+		getCountrySiteLang(country ?? undefined);
 
 	return next();
 });
@@ -81,7 +113,7 @@ const authMiddleware = defineMiddleware(async (context, next) => {
 	if (import.meta.env.DEV) {
 		context.locals.user = getLocalMockUser();
 		console.log(
-			"[Cloudflare Access] Bypassed for local dev - using mock user:",
+			"[auth:access] Bypassed for local dev - using mock user:",
 			getLocalMockUser().email,
 		);
 		return next();

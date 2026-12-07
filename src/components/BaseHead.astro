@@ -1,12 +1,6 @@
 ---
 import { WEBMENTION_PINGBACK, WEBMENTION_URL } from "astro:env/client";
-import {
-	DEFAULT_SITE_LANG,
-	getBlogRssPath,
-	SITE_LANG_COOKIE_KEY,
-	SITE_LANG_QUERY_KEY,
-	SITE_LANG_STORAGE_KEY,
-} from "@/lib/i18n";
+import { DEFAULT_SITE_LANG, getBlogRssPath } from "@/lib/i18n";
 import { siteConfig } from "@/site.config";
 import type { SiteMeta } from "@/types";
 import "@/styles/global.css";
@@ -41,8 +35,7 @@ const shouldIncludeManifest = import.meta.env.PROD && !isWorkersPreviewHost;
 {
 	import.meta.env.PROD && (
 		<>
-			{/* Favicon & Apple Icon */}
-			<link rel="icon" href="/favicon-32x32.png" type="image/png" />
+			{/* Apple Icon & Manifest */}
 			<link href="/icons/apple-touch-icon.png" rel="apple-touch-icon" />
 			{shouldIncludeManifest && <link href="/manifest.webmanifest" rel="manifest" />}
 		</>
@@ -107,58 +100,3 @@ const shouldIncludeManifest = import.meta.env.PROD && !isWorkersPreviewHost;
 
 <meta content={Astro.generator} name="generator" />
 <meta content={lang} name="language" />
-
-<script
-	is:inline
-	define:vars={{
-		cookieKey: SITE_LANG_COOKIE_KEY,
-		legacyStorageKey: "blog-language",
-		queryKey: SITE_LANG_QUERY_KEY,
-		storageKey: SITE_LANG_STORAGE_KEY,
-	}}
->
-	(() => {
-		const normalizeLang = (value) => {
-			if (!value) return undefined;
-			const normalized = value.toLowerCase();
-			if (normalized === "en") return "en";
-			if (normalized === "ja" || normalized === "jp" || normalized === "ja-jp") return "ja";
-			if (normalized === "zh" || normalized === "cn" || normalized === "zh-cn") return "zh";
-			return undefined;
-		};
-		const readCookie = (name) =>
-			document.cookie
-				.split("; ")
-				.find((entry) => entry.startsWith(`${name}=`))
-				?.slice(name.length + 1);
-		const writeCookie = (name, value) => {
-			document.cookie = `${name}=${value}; path=/; max-age=31536000; SameSite=Lax`;
-		};
-		const migrateLegacyStorage = () => {
-			const currentValue = normalizeLang(localStorage.getItem(storageKey));
-			if (currentValue) return currentValue;
-			const legacyValue = normalizeLang(localStorage.getItem(legacyStorageKey));
-			if (!legacyValue) return undefined;
-			localStorage.setItem(storageKey, legacyValue);
-			localStorage.removeItem(legacyStorageKey);
-			return legacyValue;
-		};
-		const params = new URLSearchParams(window.location.search);
-		const explicitLang = normalizeLang(params.get(queryKey));
-		if (explicitLang) {
-			localStorage.setItem(storageKey, explicitLang);
-			localStorage.removeItem(legacyStorageKey);
-			writeCookie(cookieKey, explicitLang);
-			return;
-		}
-
-		const storedLang = migrateLegacyStorage();
-		const browserLang = normalizeLang(navigator.languages?.[0] ?? navigator.language);
-		const preferredLang = storedLang ?? browserLang;
-		if (!preferredLang) return;
-		const cookieLang = normalizeLang(readCookie(cookieKey));
-		if (cookieLang === preferredLang) return;
-		writeCookie(cookieKey, preferredLang);
-		window.location.replace(`${window.location.pathname}${window.location.hash}`);
-	})();
-</script>

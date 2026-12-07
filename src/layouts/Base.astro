@@ -55,15 +55,45 @@ const {
 				"prefetch": [
 					{
 						"where": {
-							"href_matches": "/*"
+							"and": [
+								{ "href_matches": "/*" },
+								{
+									"not": {
+										"href_matches": [
+											"/dashboard",
+											"/dashboard/*",
+											"/auth*",
+											"/api/*",
+											"/tools/mail*",
+											"/tools/access*",
+											"/*.xml"
+										]
+									}
+								}
+							]
 						},
-						"eagerness": "immediate"
+						"eagerness": "moderate"
 					}
 				],
 				"prerender": [
 					{
 						"where": {
-							"href_matches": "/*"
+							"and": [
+								{ "href_matches": "/*" },
+								{
+									"not": {
+										"href_matches": [
+											"/dashboard",
+											"/dashboard/*",
+											"/auth*",
+											"/api/*",
+											"/tools/mail*",
+											"/tools/access*",
+											"/*.xml"
+										]
+									}
+								}
+							]
 						},
 						"eagerness": "moderate"
 					}

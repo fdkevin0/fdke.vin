@@ -20,10 +20,13 @@ import { collectionDateSort } from "@/utils/date";
 export const prerender = false;
 
 const pageParam = Astro.params.page;
+if (pageParam !== undefined && !/^\d+$/.test(pageParam)) {
+	return Astro.rewrite("/404");
+}
 const pageNumber = pageParam ? Number.parseInt(pageParam, 10) : 1;
 const { tag } = Astro.params;
 if (!tag) {
-	return Astro.redirect("/404");
+	return Astro.rewrite("/404");
 }
 const blogLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
 const explicitLang = hasExplicitSiteLang(Astro.url);
@@ -34,7 +37,7 @@ const pageSize = 10;
 const totalPages = Math.max(1, Math.ceil(allPosts.length / pageSize));
 
 if (pageNumber < 1 || pageNumber > totalPages) {
-	return Astro.redirect("/404");
+	return Astro.rewrite("/404");
 }
 
 const tagMeta = await getTagMeta(tag);
@@ -88,7 +91,7 @@ const paginationProps = {
 		</ul>
 	</nav>
 	<h1 class="title capitalize">{tagMeta?.data.title ?? `Posts about ${tag}`}</h1>
-	<div class="prose prose-sm prose-cactus mb-16 max-w-none">
+	<div class="prose prose-sm mb-16 max-w-none">
 		{tagMeta?.data.description && <p>{tagMeta.data.description}</p>}
 		{TagContent && <TagContent />}
 	</div>

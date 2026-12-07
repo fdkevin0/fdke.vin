@@ -21,16 +21,9 @@ declare namespace Cloudflare {
 
 interface Env extends OptionalWorkerSecrets {}
 
-interface CloudflareAccessPayload {
-	email: string;
-	name: string | undefined;
-	uid: string | undefined;
-	common_name: string | undefined;
-}
-
 declare namespace App {
 	interface Locals {
-		user: CloudflareAccessPayload | null;
+		user: import("./lib/cloudflare-access").CloudflareAccessUser | null;
 		apiToken: {
 			id: string;
 			scopes: string[];

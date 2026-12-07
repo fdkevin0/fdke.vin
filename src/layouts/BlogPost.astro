@@ -1,26 +1,32 @@
 ---
-import { type CollectionEntry, render } from "astro:content";
+import type { CollectionEntry } from "astro:content";
+import type { MarkdownHeading } from "astro";
 
 import Masthead from "@/components/blog/Masthead.astro";
 import TOC from "@/components/blog/TOC.astro";
-import WebMentions from "@/components/blog/webmentions/index.astro";
-import { getPostTranslationsByLang } from "@/data/post";
-import { getBlogRssPath, getSiteLangMeta, hasExplicitSiteLang, SITE_LANGS } from "@/lib/i18n";
+import {
+	getBlogRssPath,
+	getSiteLangMeta,
+	hasExplicitSiteLang,
+	SITE_LANGS,
+	type SiteLang,
+} from "@/lib/i18n";
 import { getPostPath } from "@/lib/post";
 
 import BaseLayout from "./Base.astro";
 
 interface Props {
+	headings: MarkdownHeading[];
 	post: CollectionEntry<"post">;
+	remarkPluginFrontmatter: Record<string, unknown>;
+	translations: Record<SiteLang, CollectionEntry<"post"> | undefined>;
 }
 
-const { post } = Astro.props;
+const { headings, post, remarkPluginFrontmatter, translations } = Astro.props;
 const { ogImage, title, description, updatedDate, publishDate } = post.data;
 const socialImage = ogImage ?? `/og-image/${post.id}.png`;
 const articleDate = updatedDate?.toISOString() ?? publishDate.toISOString();
-const { headings, remarkPluginFrontmatter } = await render(post);
-const readingTime: string = remarkPluginFrontmatter.readingTime;
-const translations = await getPostTranslationsByLang(post);
+const readingTime = String(remarkPluginFrontmatter.readingTime ?? "");
 const explicitLang = hasExplicitSiteLang(Astro.url);
 const supportedTranslations = SITE_LANGS.flatMap((lang) => {
 	const translatedPost = translations[lang];
@@ -96,7 +102,6 @@ const alternates = SITE_LANGS.flatMap((lang) => {
 				class="prose prose-sm prose-headings:font-semibold prose-headings:text-accent-2 prose-headings:before:absolute prose-headings:before:-ms-4 prose-headings:before:text-gray-600 prose-headings:hover:before:text-accent sm:prose-headings:before:content-['#'] sm:prose-th:before:content-none"
 			>
 				<slot />
-				<WebMentions />
 			</div>
 		</div>
 	</article>

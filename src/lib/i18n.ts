@@ -1,5 +1,4 @@
 export const SITE_LANG_QUERY_KEY = "lang";
-export const SITE_LANG_STORAGE_KEY = "site-language";
 export const SITE_LANG_COOKIE_KEY = "site-language";
 export const SITE_LANGS = ["zh", "en", "ja"] as const;
 
@@ -38,10 +37,37 @@ export const DEFAULT_SITE_LANG: SiteLang = "en";
 
 export function normalizeSiteLang(value: string | undefined): SiteLang | undefined {
 	if (!value) return undefined;
-	const normalized = value.toLowerCase();
-	if (normalized === "en") return "en";
-	if (normalized === "ja" || normalized === "jp" || normalized === "ja-jp") return "ja";
-	if (normalized === "zh" || normalized === "cn" || normalized === "zh-cn") return "zh";
+	const primary = value.trim().toLowerCase().split(/[-_]/)[0];
+	if (primary === "en") return "en";
+	if (primary === "ja" || primary === "jp") return "ja";
+	if (primary === "zh" || primary === "cn") return "zh";
+	return undefined;
+}
+
+export function getAcceptLanguageSiteLang(header: string | null | undefined): SiteLang | undefined {
+	if (!header) return undefined;
+	const candidates = header
+		.split(",")
+		.map((part, index) => {
+			const [rawTag, ...params] = part.trim().split(";");
+			const tag = rawTag?.trim();
+			let q = 1;
+			for (const param of params) {
+				const [key, val] = param.trim().split("=");
+				if (key?.toLowerCase() === "q" && val !== undefined) {
+					const parsed = Number.parseFloat(val);
+					q = Number.isFinite(parsed) ? parsed : 0;
+				}
+			}
+			return { index, q, tag };
+		})
+		.filter((entry) => entry.tag && entry.q > 0)
+		.sort((a, b) => b.q - a.q || a.index - b.index);
+
+	for (const candidate of candidates) {
+		const lang = normalizeSiteLang(candidate.tag);
+		if (lang) return lang;
+	}
 	return undefined;
 }
 

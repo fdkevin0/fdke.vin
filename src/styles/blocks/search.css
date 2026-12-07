@@ -1,5 +1,3 @@
-@import "@pagefind/default-ui/css/ui.css";
-
 :root {
 	--pagefind-ui-font: inherit;
 }
@@ -7,14 +5,9 @@
 #cactus__search {
 	--pagefind-ui-primary: var(--color-accent);
 	--pagefind-ui-text: var(--color-global-text);
-	--pagefind-ui-background: var(--color-zinc-100);
-	--pagefind-ui-border: var(--color-zinc-300);
+	--pagefind-ui-background: var(--color-surface);
+	--pagefind-ui-border: var(--color-border-strong);
 	--pagefind-ui-border-width: 1px;
-
-	[data-theme="dark"] & {
-		--pagefind-ui-background: var(--color-zinc-800);
-		--pagefind-ui-border: var(--color-zinc-500);
-	}
 }
 
 #cactus__search .pagefind-ui__search-clear {

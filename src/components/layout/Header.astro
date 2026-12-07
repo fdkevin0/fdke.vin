@@ -1,7 +1,7 @@
 ---
 import Search from "@/components/Search.astro";
 import ThemeToggle from "@/components/ThemeToggle.astro";
-import { getSiteLangMeta, SITE_LANG_STORAGE_KEY, type SiteLang } from "@/lib/i18n";
+import { getSiteLangMeta, type SiteLang } from "@/lib/i18n";
 import { menuLinks } from "@/site.config";
 import { siteConfig } from "../../site.config";
 
@@ -134,7 +134,6 @@ const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
 			<svg
 				aria-hidden="true"
 				class="text-accent absolute start-1/2 top-1/2 h-full w-full -translate-x-1/2 -translate-y-1/2 scale-0 opacity-0 transition-all group-aria-expanded:scale-100 group-aria-expanded:opacity-100"
-				class="text-accent"
 				fill="none"
 				focusable="false"
 				id="cross-svg"
@@ -149,12 +148,9 @@ const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
 	</mobile-button>
 </header>
 
-<script define:vars={{ storageKey: SITE_LANG_STORAGE_KEY }}>
+<script>
 	class MobileNavBtn extends HTMLElement {
-		constructor() {
-			super();
-			this.menuOpen = false;
-		}
+		#menuOpen = false;
 
 		connectedCallback() {
 			const headerEl = document.getElementById("main-header");
@@ -164,8 +160,8 @@ const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
 
 			mobileButtonEl.addEventListener("click", () => {
 				headerEl.classList.toggle("menu-open");
-				this.menuOpen = !this.menuOpen;
-				mobileButtonEl.setAttribute("aria-expanded", String(this.menuOpen));
+				this.#menuOpen = !this.#menuOpen;
+				mobileButtonEl.setAttribute("aria-expanded", String(this.#menuOpen));
 			});
 		}
 	}
@@ -176,19 +172,14 @@ const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
 
 	class LanguageSwitcher extends HTMLElement {
 		connectedCallback() {
-			const buttons = [...this.querySelectorAll("button[data-lang]")];
-			const isSupportedLang = (value) => value === "zh" || value === "en" || value === "ja";
+			const buttons = [...this.querySelectorAll<HTMLButtonElement>("button[data-lang]")];
 
 			for (const button of buttons) {
 				button.addEventListener("click", () => {
-					const nextLang = button.dataset.lang;
-					if (!isSupportedLang(nextLang)) return;
 					if (button.dataset.disabled === "true") return;
-					localStorage.setItem(storageKey, nextLang);
 					const explicitHref = button.dataset.href;
 					if (explicitHref) {
 						window.location.href = explicitHref;
-						return;
 					}
 				});
 			}
