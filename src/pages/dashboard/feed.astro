@@ -14,7 +14,7 @@ const user = Astro.locals.user;
 >
 	<section class="space-y-6">
 		<div class="space-y-3">
-			<p class="text-[11px] tracking-[0.42em] text-zinc-500 uppercase dark:text-zinc-400">
+			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
 				<a href="/dashboard" class="hover:underline">Dashboard</a> / Feed
 			</p>
 			<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -23,9 +23,8 @@ const user = Astro.locals.user;
 				</div>
 				{
 					user && (
-						<div class="rounded border border-zinc-200 px-3 py-2 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">
-							Signed in as{" "}
-							<span class="font-medium text-zinc-900 dark:text-zinc-100">{user.email}</span>
+						<div class="border-border bg-surface text-muted rounded border px-3 py-2 text-sm">
+							Signed in as <span class="text-accent-2 font-medium">{user.email}</span>
 						</div>
 					)
 				}
@@ -33,44 +32,44 @@ const user = Astro.locals.user;
 		</div>
 
 		<div class="space-y-6">
-			<section class="rounded border border-zinc-200 p-4 md:p-5 dark:border-zinc-800">
+			<section class="border-border bg-surface rounded border p-4 md:p-5">
 				<div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
 					<div class="space-y-1">
-						<h2 class="text-lg font-semibold">Feed Sources</h2>
+						<h2 class="text-accent-2 text-lg font-semibold">Feed Sources</h2>
 					</div>
 					<div class="flex flex-wrap gap-2">
 						<button
 							id="open-create-feed"
 							type="button"
-							class="rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition"
 						>
 							Add
 						</button>
 						<button
 							id="import-feed-opml"
 							type="button"
-							class="rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition"
 						>
 							Import OPML
 						</button>
 						<button
 							id="sync-feed-run"
 							type="button"
-							class="rounded border border-zinc-900 bg-zinc-900 px-3 py-2 text-xs tracking-[0.18em] text-white uppercase transition hover:bg-zinc-700 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+							class="border-accent-2 bg-accent-2 text-global-bg rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:opacity-85"
 						>
 							Run
 						</button>
 						<button
 							id="retry-feed-ai"
 							type="button"
-							class="rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800"
+							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition disabled:cursor-not-allowed disabled:opacity-60"
 						>
 							Retry AI
 						</button>
 						<button
 							id="refresh-feed-data"
 							type="button"
-							class="rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition"
 						>
 							Refresh
 						</button>
@@ -87,7 +86,7 @@ const user = Astro.locals.user;
 
 				<div
 					id="feeds-empty"
-					class="mt-4 rounded border border-dashed border-zinc-200 p-5 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300"
+					class="border-border text-muted mt-4 rounded border border-dashed p-5 text-sm"
 				>
 					No shared feeds yet.
 				</div>
@@ -98,22 +97,20 @@ const user = Astro.locals.user;
 		<dialog
 			id="create-feed-dialog"
 			aria-label="Add Feed Source"
-			class="bg-global-bg h-full max-h-full w-full max-w-full border border-zinc-300 shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[18rem] sm:w-full sm:max-w-xl sm:rounded-md dark:border-zinc-700"
+			class="bg-surface text-global-text border-border-strong h-full max-h-full w-full max-w-full border shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[18rem] sm:w-full sm:max-w-xl sm:rounded-md"
 		>
 			<div class="dialog-frame flex grow flex-col gap-5 p-6 pt-12 sm:pt-6">
 				<div class="flex items-start justify-between gap-4">
 					<div class="space-y-2">
-						<p class="text-[11px] tracking-[0.24em] text-zinc-500 uppercase dark:text-zinc-400">
-							Add Feed Source
-						</p>
+						<p class="text-muted text-[11px] tracking-[0.24em] uppercase">Add Feed Source</p>
 						<div class="space-y-1">
-							<h2 class="text-lg font-semibold text-zinc-900 dark:text-zinc-100">Add feed</h2>
+							<h2 class="text-accent-2 text-lg font-semibold">Add feed</h2>
 						</div>
 					</div>
 					<button
 						data-close-create-feed
 						type="button"
-						class="cursor-pointer rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+						class="border-border-strong hover:bg-surface-hover cursor-pointer rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition"
 					>
 						Close
 					</button>
@@ -121,25 +118,25 @@ const user = Astro.locals.user;
 
 				<form id="create-feed-form" class="space-y-4">
 					<label class="block space-y-2 text-sm">
-						<span class="text-zinc-700 dark:text-zinc-200">Feed URL</span>
+						<span>Feed URL</span>
 						<input
 							id="create-feed-url"
 							name="feedUrl"
 							required
 							type="url"
 							placeholder="https://example.com/feed.xml"
-							class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm transition outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+							class="border-border-strong bg-global-bg focus:border-accent w-full rounded border px-3 py-2 text-sm transition"
 						/>
 					</label>
 					<label
-						class="flex items-center gap-3 rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800"
+						class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm"
 					>
 						<input name="aiTranslationEnabled" type="checkbox" checked />
 						<span>Enable AI translation for non-English content</span>
 					</label>
 					<button
 						type="submit"
-						class="w-full rounded border border-zinc-900 bg-zinc-900 px-4 py-2 text-sm text-white transition hover:bg-zinc-700 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+						class="border-accent-2 bg-accent-2 text-global-bg w-full rounded border px-4 py-2 text-sm transition hover:opacity-85"
 					>
 						Add feed source
 					</button>
@@ -147,438 +144,456 @@ const user = Astro.locals.user;
 			</div>
 		</dialog>
 	</section>
+</Layout>
 
-	<script is:inline>
-		const feedback = document.getElementById("feed-feedback");
-		const feedsList = document.getElementById("feeds-list");
-		const feedsEmpty = document.getElementById("feeds-empty");
-		const createDialog = document.getElementById("create-feed-dialog");
-		const createForm = document.getElementById("create-feed-form");
-		const openCreateButton = document.getElementById("open-create-feed");
-		const importOpmlButton = document.getElementById("import-feed-opml");
-		const opmlInput = document.getElementById("feed-opml-input");
-		const createFeedUrlInput = document.getElementById("create-feed-url");
-		const refreshButton = document.getElementById("refresh-feed-data");
-		const syncButton = document.getElementById("sync-feed-run");
-		const retryAiButton = document.getElementById("retry-feed-ai");
-		let failedAiCount = 0;
-		let knownFeedUrls = new Set();
-		function setFeedback(message, tone = "success") {
-			if (!feedback) return;
-			feedback.textContent = message;
-			feedback.className = `mt-4 rounded border px-3 py-2 text-sm ${
-				tone === "error"
-					? "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
-					: "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300"
-			}`;
-			feedback.classList.remove("hidden");
+<script>
+	import { escapeHtml } from "@/utils/html";
+
+	interface FeedSourceRecord {
+		id: string;
+		title: string;
+		feedUrl: string;
+		siteUrl: string | null;
+		isActive: boolean;
+		aiTranslationEnabled: boolean;
+		lastFetchedAt: string | null;
+		lastError: string | null;
+	}
+
+	const feedback = document.getElementById("feed-feedback");
+	const feedsList = document.getElementById("feeds-list");
+	const feedsEmpty = document.getElementById("feeds-empty");
+	const createDialog = document.getElementById("create-feed-dialog");
+	const createForm = document.getElementById("create-feed-form");
+	const openCreateButton = document.getElementById("open-create-feed");
+	const importOpmlButton = document.getElementById("import-feed-opml");
+	const opmlInput = document.getElementById("feed-opml-input");
+	const createFeedUrlInput = document.getElementById("create-feed-url");
+	const refreshButton = document.getElementById("refresh-feed-data");
+	const syncButton = document.getElementById("sync-feed-run");
+	const retryAiButton = document.getElementById("retry-feed-ai");
+
+	let failedAiCount = 0;
+	let knownFeedUrls = new Set<string>();
+
+	function setFeedback(message: string, tone: "error" | "success" = "success") {
+		if (!feedback) return;
+		feedback.textContent = message;
+		feedback.className = `mt-4 rounded border px-3 py-2 text-sm ${
+			tone === "error"
+				? "border-danger-border bg-danger-bg text-danger"
+				: "border-success-border bg-success-bg text-success"
+		}`;
+		feedback.classList.remove("hidden");
+	}
+
+	function clearFeedback() {
+		feedback?.classList.add("hidden");
+	}
+
+	function getFeedPayload(form: HTMLFormElement) {
+		const data = new FormData(form);
+		return {
+			feedUrl: String(data.get("feedUrl") || "").trim(),
+			aiTranslationEnabled: data.get("aiTranslationEnabled") === "on",
+		};
+	}
+
+	function getEditableFeedPayload(form: HTMLFormElement) {
+		const data = new FormData(form);
+		return {
+			title: String(data.get("title") || "").trim(),
+			feedUrl: String(data.get("feedUrl") || "").trim(),
+			siteUrl: String(data.get("siteUrl") || "").trim() || null,
+			isActive: data.get("isActive") === "on",
+			aiTranslationEnabled: data.get("aiTranslationEnabled") === "on",
+		};
+	}
+
+	function openCreateDialog() {
+		if (!(createDialog instanceof HTMLDialogElement)) return;
+		createDialog.showModal();
+		window.setTimeout(() => {
+			if (createFeedUrlInput instanceof HTMLInputElement) {
+				createFeedUrlInput.focus();
+			}
+		}, 0);
+	}
+
+	function closeCreateDialog() {
+		if (createDialog instanceof HTMLDialogElement) {
+			createDialog.close();
+		}
+	}
+
+	function formatDate(value: string | null): string {
+		if (!value) return "-";
+		const date = new Date(value);
+		return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+	}
+
+	function updateRetryAiButton(failedCount: number) {
+		if (!(retryAiButton instanceof HTMLButtonElement)) return;
+		failedAiCount = failedCount;
+		retryAiButton.disabled = failedCount <= 0;
+		retryAiButton.textContent = failedCount > 0 ? `Retry AI (${failedCount})` : "Retry AI";
+	}
+
+	function normalizeFeedUrl(value: unknown): string | null {
+		if (typeof value !== "string" || !value.trim()) return null;
+		try {
+			const url = new URL(value.trim());
+			if (!["http:", "https:"].includes(url.protocol)) return null;
+			return url.toString();
+		} catch {
+			return null;
+		}
+	}
+
+	function parseOpmlFeedUrls(content: string): string[] {
+		const parser = new DOMParser();
+		const doc = parser.parseFromString(content, "text/xml");
+		if (doc.querySelector("parsererror")) {
+			throw new Error("Invalid OPML file");
 		}
 
-		function clearFeedback() {
-			feedback?.classList.add("hidden");
-		}
-
-		function getFeedPayload(form) {
-			const data = new FormData(form);
-			return {
-				feedUrl: String(data.get("feedUrl") || "").trim(),
-				aiTranslationEnabled: data.get("aiTranslationEnabled") === "on",
-			};
-		}
-
-		function getEditableFeedPayload(form) {
-			const data = new FormData(form);
-			return {
-				title: String(data.get("title") || "").trim(),
-				feedUrl: String(data.get("feedUrl") || "").trim(),
-				siteUrl: String(data.get("siteUrl") || "").trim() || null,
-				isActive: data.get("isActive") === "on",
-				aiTranslationEnabled: data.get("aiTranslationEnabled") === "on",
-			};
-		}
-
-		function openCreateDialog() {
-			if (!(createDialog instanceof HTMLDialogElement)) return;
-			createDialog.showModal();
-			window.setTimeout(() => {
-				if (createFeedUrlInput instanceof HTMLInputElement) {
-					createFeedUrlInput.focus();
-				}
-			}, 0);
-		}
-
-		function closeCreateDialog() {
-			if (createDialog instanceof HTMLDialogElement) {
-				createDialog.close();
+		const urls: string[] = [];
+		for (const outline of doc.querySelectorAll("outline")) {
+			const feedUrl =
+				outline.getAttribute("xmlUrl") ||
+				outline.getAttribute("xmlurl") ||
+				outline.getAttribute("url");
+			const normalizedFeedUrl = normalizeFeedUrl(feedUrl);
+			if (normalizedFeedUrl) {
+				urls.push(normalizedFeedUrl);
 			}
 		}
 
-		function formatDate(value) {
-			if (!value) return "-";
-			const date = new Date(value);
-			return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+		return urls;
+	}
+
+	async function createFeedSource(payload: { feedUrl: string; aiTranslationEnabled: boolean }) {
+		const response = await fetch("/api/feed/sources", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(payload),
+		});
+		const data = (await response.json()) as { error?: string; feed?: { title?: string } };
+		return { response, data };
+	}
+
+	async function importFeedOpml(file: File) {
+		const opmlContent = await file.text();
+		const parsedFeedUrls = parseOpmlFeedUrls(opmlContent);
+		const uniqueFeedUrls = [...new Set(parsedFeedUrls)];
+		if (uniqueFeedUrls.length === 0) {
+			throw new Error("No valid feed URLs found in OPML");
 		}
 
-		function escapeHtml(value) {
-			return String(value)
-				.replaceAll("&", "&amp;")
-				.replaceAll("<", "&lt;")
-				.replaceAll(">", "&gt;")
-				.replaceAll('"', "&quot;");
+		const pendingFeedUrls = uniqueFeedUrls.filter((feedUrl) => !knownFeedUrls.has(feedUrl));
+		if (pendingFeedUrls.length === 0) {
+			setFeedback("All OPML feeds are already subscribed.");
+			return;
 		}
 
-		function updateRetryAiButton(failedCount) {
-			if (!(retryAiButton instanceof HTMLButtonElement)) return;
-			failedAiCount = failedCount;
-			retryAiButton.disabled = failedCount <= 0;
-			retryAiButton.textContent = failedCount > 0 ? `Retry AI (${failedCount})` : "Retry AI";
-		}
+		let importedCount = 0;
+		let duplicateCount = uniqueFeedUrls.length - pendingFeedUrls.length;
+		const failedFeeds: string[] = [];
 
-		function normalizeFeedUrl(value) {
-			if (typeof value !== "string" || !value.trim()) return null;
-			try {
-				const url = new URL(value.trim());
-				if (!["http:", "https:"].includes(url.protocol)) return null;
-				return url.toString();
-			} catch {
-				return null;
-			}
-		}
-
-		function parseOpmlFeedUrls(content) {
-			const parser = new DOMParser();
-			const document = parser.parseFromString(content, "text/xml");
-			if (document.querySelector("parsererror")) {
-				throw new Error("Invalid OPML file");
-			}
-
-			const urls = [];
-			for (const outline of document.querySelectorAll("outline")) {
-				const feedUrl =
-					outline.getAttribute("xmlUrl") ||
-					outline.getAttribute("xmlurl") ||
-					outline.getAttribute("url");
-				const normalizedFeedUrl = normalizeFeedUrl(feedUrl);
-				if (normalizedFeedUrl) {
-					urls.push(normalizedFeedUrl);
-				}
-			}
-
-			return urls;
-		}
-
-		async function createFeedSource(payload) {
-			const response = await fetch("/api/feed/sources", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
+		for (const feedUrl of pendingFeedUrls) {
+			const { response, data } = await createFeedSource({
+				feedUrl,
+				aiTranslationEnabled: true,
 			});
-			const data = await response.json();
-			return { response, data };
+			if (response.ok) {
+				importedCount += 1;
+				knownFeedUrls.add(feedUrl);
+				continue;
+			}
+
+			if (response.status === 409) {
+				duplicateCount += 1;
+				knownFeedUrls.add(feedUrl);
+				continue;
+			}
+
+			failedFeeds.push(data.error || feedUrl);
 		}
 
-		async function importFeedOpml(file) {
-			const opmlContent = await file.text();
-			const parsedFeedUrls = parseOpmlFeedUrls(opmlContent);
-			const uniqueFeedUrls = [...new Set(parsedFeedUrls)];
-			if (uniqueFeedUrls.length === 0) {
-				throw new Error("No valid feed URLs found in OPML");
-			}
+		await loadAll();
 
-			const pendingFeedUrls = uniqueFeedUrls.filter((feedUrl) => !knownFeedUrls.has(feedUrl));
-			if (pendingFeedUrls.length === 0) {
-				setFeedback("All OPML feeds are already subscribed.");
-				return;
-			}
-
-			let importedCount = 0;
-			let duplicateCount = uniqueFeedUrls.length - pendingFeedUrls.length;
-			const failedFeeds = [];
-
-			for (const feedUrl of pendingFeedUrls) {
-				const { response, data } = await createFeedSource({
-					feedUrl,
-					aiTranslationEnabled: true,
-				});
-				if (response.ok) {
-					importedCount += 1;
-					knownFeedUrls.add(feedUrl);
-					continue;
-				}
-
-				if (response.status === 409) {
-					duplicateCount += 1;
-					knownFeedUrls.add(feedUrl);
-					continue;
-				}
-
-				failedFeeds.push(data.error || feedUrl);
-			}
-
-			await loadAll();
-
-			if (failedFeeds.length > 0) {
-				setFeedback(
-					`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"}, skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}, failed ${failedFeeds.length}. First error: ${failedFeeds[0]}`,
-					"error",
-				);
-				return;
-			}
-
+		if (failedFeeds.length > 0) {
 			setFeedback(
-				`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"} and skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}.`,
-			);
-		}
-
-		function renderFeeds(feeds) {
-			if (!feedsList || !feedsEmpty) return;
-			knownFeedUrls = new Set(feeds.map((feed) => normalizeFeedUrl(feed.feedUrl)).filter(Boolean));
-			feedsEmpty.style.display = feeds.length ? "none" : "block";
-			feedsList.innerHTML = feeds
-				.map(
-					(feed) => `<details class="rounded border border-zinc-200 dark:border-zinc-800">
-						<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between">
-							<div class="space-y-2">
-								<div class="flex flex-wrap items-center gap-2">
-									<h3 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">${escapeHtml(feed.title)}</h3>
-									<span class="rounded px-2 py-1 text-[11px] ${feed.isActive ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300" : "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"}">${feed.isActive ? "Active" : "Paused"}</span>
-									<span class="rounded px-2 py-1 text-[11px] ${feed.aiTranslationEnabled ? "bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300" : "bg-zinc-100 text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"}">${feed.aiTranslationEnabled ? "AI Translation" : "Assume English"}</span>
-								</div>
-								<div class="space-y-1 text-xs text-zinc-600 dark:text-zinc-300">
-									<div><span class="font-medium">Feed:</span> <a href="${escapeHtml(feed.feedUrl)}" target="_blank" rel="noopener noreferrer" class="underline decoration-zinc-300 underline-offset-4">${escapeHtml(feed.feedUrl)}</a></div>
-									${feed.siteUrl ? `<div><span class="font-medium">Site:</span> <a href="${escapeHtml(feed.siteUrl)}" target="_blank" rel="noopener noreferrer" class="underline decoration-zinc-300 underline-offset-4">${escapeHtml(feed.siteUrl)}</a></div>` : ""}
-									<div><span class="font-medium">Last fetched:</span> ${escapeHtml(formatDate(feed.lastFetchedAt))}</div>
-									<div><span class="font-medium">Last error:</span> ${escapeHtml(feed.lastError || "None")}</div>
-								</div>
-							</div>
-							<div class="shrink-0 text-xs tracking-[0.18em] text-zinc-500 uppercase dark:text-zinc-400">Edit</div>
-						</summary>
-						<div class="border-t border-zinc-200 p-4 dark:border-zinc-800">
-							<form class="space-y-3" data-feed-id="${escapeHtml(feed.id)}">
-								<label class="block space-y-2 text-sm">
-									<span>Feed title</span>
-									<input name="title" value="${escapeHtml(feed.title)}" class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-								</label>
-								<label class="block space-y-2 text-sm">
-									<span>Feed URL</span>
-									<input name="feedUrl" value="${escapeHtml(feed.feedUrl)}" class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-								</label>
-								<label class="block space-y-2 text-sm">
-									<span>Site URL</span>
-									<input name="siteUrl" value="${escapeHtml(feed.siteUrl || "")}" class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-								</label>
-								<div class="grid gap-3 sm:grid-cols-2">
-									<label class="flex items-center gap-3 rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
-										<input name="isActive" type="checkbox" ${feed.isActive ? "checked" : ""} />
-										<span>Active</span>
-									</label>
-									<label class="flex items-center gap-3 rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
-										<input name="aiTranslationEnabled" type="checkbox" ${feed.aiTranslationEnabled ? "checked" : ""} />
-										<span>Enable AI translation</span>
-									</label>
-								</div>
-								<div class="flex flex-wrap gap-2">
-									<button type="submit" class="rounded border border-zinc-900 bg-zinc-900 px-4 py-2 text-xs uppercase text-white transition hover:bg-zinc-700 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">Save</button>
-									<button type="button" data-action="delete" data-id="${escapeHtml(feed.id)}" class="rounded border border-red-300 px-4 py-2 text-xs uppercase text-red-700 transition hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/20">Delete</button>
-								</div>
-							</form>
-						</div>
-					</details>`,
-				)
-				.join("");
-		}
-
-		async function loadAll() {
-			clearFeedback();
-			const [feedsResponse, aiRetryResponse] = await Promise.all([
-				fetch("/api/feed/sources", {
-					headers: { Accept: "application/json" },
-				}),
-				fetch("/api/feed/items/ai-retry", {
-					headers: { Accept: "application/json" },
-				}),
-			]);
-			const [feedsData, aiRetryData] = await Promise.all([
-				feedsResponse.json(),
-				aiRetryResponse.json(),
-			]);
-
-			if (!feedsResponse.ok) throw new Error(feedsData.error || "Failed to load feeds");
-			if (!aiRetryResponse.ok) {
-				throw new Error(aiRetryData.error || "Failed to load AI retry status");
-			}
-
-			updateRetryAiButton(Number(aiRetryData.failedCount || 0));
-			renderFeeds(feedsData.feeds || []);
-		}
-
-		createForm?.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const form = event.currentTarget;
-			if (!(form instanceof HTMLFormElement)) return;
-			const submitButton = form.querySelector('button[type="submit"]');
-			if (submitButton instanceof HTMLButtonElement) {
-				submitButton.disabled = true;
-				submitButton.textContent = "Adding...";
-			}
-			const { response, data } = await createFeedSource(getFeedPayload(form));
-			if (submitButton instanceof HTMLButtonElement) {
-				submitButton.disabled = false;
-				submitButton.textContent = "Add feed source";
-			}
-			if (!response.ok) {
-				setFeedback(data.error || "Failed to create feed source", "error");
-				return;
-			}
-			form.reset();
-			closeCreateDialog();
-			setFeedback(
-				`Feed source added${data.feed?.title ? `: ${data.feed.title}` : ""}. Metadata fetched and the feed was queued for ingestion.`,
-			);
-			await loadAll();
-		});
-
-		openCreateButton?.addEventListener("click", openCreateDialog);
-		importOpmlButton?.addEventListener("click", () => {
-			if (opmlInput instanceof HTMLInputElement) {
-				opmlInput.click();
-			}
-		});
-		opmlInput?.addEventListener("change", async (event) => {
-			const target = event.currentTarget;
-			if (!(target instanceof HTMLInputElement)) return;
-			const file = target.files?.[0];
-			target.value = "";
-			if (!file) return;
-
-			if (importOpmlButton instanceof HTMLButtonElement) {
-				importOpmlButton.disabled = true;
-				importOpmlButton.textContent = "Importing...";
-			}
-
-			try {
-				await importFeedOpml(file);
-			} catch (error) {
-				setFeedback(error instanceof Error ? error.message : "Failed to import OPML", "error");
-			} finally {
-				if (importOpmlButton instanceof HTMLButtonElement) {
-					importOpmlButton.disabled = false;
-					importOpmlButton.textContent = "Import OPML";
-				}
-			}
-		});
-
-		createDialog?.addEventListener("click", (event) => {
-			if (!(createDialog instanceof HTMLDialogElement)) return;
-			if (event.target === createDialog) {
-				closeCreateDialog();
-			}
-		});
-
-		document
-			.querySelector("[data-close-create-feed]")
-			?.addEventListener("click", closeCreateDialog);
-
-		refreshButton?.addEventListener("click", async () => {
-			try {
-				await loadAll();
-				setFeedback("Feed data refreshed.");
-			} catch (error) {
-				setFeedback(
-					error instanceof Error ? error.message : "Failed to refresh feed data",
-					"error",
-				);
-			}
-		});
-
-		syncButton?.addEventListener("click", async () => {
-			const response = await fetch("/api/feed/sync", { method: "POST" });
-			const data = await response.json();
-			if (!response.ok) {
-				setFeedback(data.error || "Failed to start feed sync", "error");
-				return;
-			}
-			setFeedback(
-				`Feed sync queued${data.run?.pending ? ` for ${data.run.pending} active feeds` : ""}.`,
-			);
-		});
-
-		retryAiButton?.addEventListener("click", async () => {
-			if (!(retryAiButton instanceof HTMLButtonElement)) return;
-			retryAiButton.disabled = true;
-			const originalText = retryAiButton.textContent;
-			retryAiButton.textContent = "Retrying...";
-
-			try {
-				const response = await fetch("/api/feed/items/ai-retry", { method: "POST" });
-				const data = await response.json();
-				if (!response.ok) {
-					setFeedback(data.error || "Failed to retry AI items", "error");
-					return;
-				}
-
-				const retriedCount = Number(data.retriedCount || 0);
-				setFeedback(
-					retriedCount > 0
-						? `Queued AI retry for ${retriedCount} failed item${retriedCount === 1 ? "" : "s"}.`
-						: "No failed AI items to retry.",
-				);
-				await loadAll();
-			} catch (error) {
-				setFeedback(error instanceof Error ? error.message : "Failed to retry AI items", "error");
-			} finally {
-				if (
-					retryAiButton.textContent === "Retrying..." ||
-					retryAiButton.textContent === originalText
-				) {
-					updateRetryAiButton(failedAiCount);
-				}
-			}
-		});
-
-		feedsList?.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const form = event.target;
-			if (!(form instanceof HTMLFormElement)) return;
-			const feedId = form.dataset.feedId;
-			if (!feedId) return;
-
-			const response = await fetch(`/api/feed/sources/${feedId}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(getEditableFeedPayload(form)),
-			});
-			const data = await response.json();
-			if (!response.ok) {
-				setFeedback(data.error || "Failed to update feed source", "error");
-				return;
-			}
-
-			setFeedback("Feed source updated.");
-			await loadAll();
-		});
-
-		feedsList?.addEventListener("click", async (event) => {
-			const target = event.target;
-			if (!(target instanceof HTMLButtonElement)) return;
-			if (target.dataset.action !== "delete" || !target.dataset.id) return;
-
-			const response = await fetch(`/api/feed/sources/${target.dataset.id}`, { method: "DELETE" });
-			const data = await response.json();
-			if (!response.ok) {
-				setFeedback(data.error || "Failed to delete feed source", "error");
-				return;
-			}
-
-			setFeedback("Feed source deleted.");
-			await loadAll();
-		});
-
-		loadAll().catch((error) => {
-			setFeedback(
-				error instanceof Error ? error.message : "Failed to load Dashboard Feed",
+				`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"}, skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}, failed ${failedFeeds.length}. First error: ${failedFeeds[0]}`,
 				"error",
 			);
+			return;
+		}
+
+		setFeedback(
+			`Imported ${importedCount} feed${importedCount === 1 ? "" : "s"} and skipped ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"}.`,
+		);
+	}
+
+	function renderSafeLink(rawUrl: string): string {
+		const safeHref = normalizeFeedUrl(rawUrl);
+		const safeText = escapeHtml(rawUrl);
+		if (!safeHref) return safeText;
+		return `<a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" class="cactus-link">${safeText}</a>`;
+	}
+
+	function renderFeeds(feeds: FeedSourceRecord[]) {
+		if (!feedsList || !feedsEmpty) return;
+		knownFeedUrls = new Set(
+			feeds.map((feed) => normalizeFeedUrl(feed.feedUrl)).filter((u): u is string => Boolean(u)),
+		);
+		feedsEmpty.style.display = feeds.length ? "none" : "block";
+		feedsList.innerHTML = feeds
+			.map((feed) => {
+				const safeId = escapeHtml(feed.id);
+				const safeTitle = escapeHtml(feed.title);
+				const safeFeedUrl = escapeHtml(feed.feedUrl);
+				const safeSiteUrl = escapeHtml(feed.siteUrl || "");
+
+				return `<details class="rounded border border-border">
+					<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between">
+						<div class="space-y-2">
+							<div class="flex flex-wrap items-center gap-2">
+								<h3 class="text-base font-semibold text-accent-2">${safeTitle}</h3>
+								<span class="rounded border px-2 py-0.5 text-[11px] ${feed.isActive ? "border-success-border bg-success-bg text-success" : "border-border bg-global-bg text-muted"}">${feed.isActive ? "Active" : "Paused"}</span>
+								<span class="rounded border px-2 py-0.5 text-[11px] ${feed.aiTranslationEnabled ? "border-border-strong bg-surface-hover text-accent" : "border-border bg-global-bg text-muted"}">${feed.aiTranslationEnabled ? "AI Translation" : "Assume English"}</span>
+							</div>
+							<div class="space-y-1 text-xs text-muted">
+								<div><span class="font-medium">Feed:</span> ${renderSafeLink(feed.feedUrl)}</div>
+								${feed.siteUrl ? `<div><span class="font-medium">Site:</span> ${renderSafeLink(feed.siteUrl)}</div>` : ""}
+								<div><span class="font-medium">Last fetched:</span> ${escapeHtml(formatDate(feed.lastFetchedAt))}</div>
+								<div><span class="font-medium">Last error:</span> ${escapeHtml(feed.lastError || "None")}</div>
+							</div>
+						</div>
+						<div class="shrink-0 text-xs tracking-[0.18em] text-muted uppercase">Edit</div>
+					</summary>
+					<div class="border-t border-border p-4">
+						<form class="space-y-3" data-feed-id="${safeId}">
+							<label class="block space-y-2 text-sm">
+								<span>Feed title</span>
+								<input name="title" value="${safeTitle}" class="w-full rounded border border-border-strong bg-global-bg px-3 py-2 text-sm" />
+							</label>
+							<label class="block space-y-2 text-sm">
+								<span>Feed URL</span>
+								<input name="feedUrl" value="${safeFeedUrl}" class="w-full rounded border border-border-strong bg-global-bg px-3 py-2 text-sm" />
+							</label>
+							<label class="block space-y-2 text-sm">
+								<span>Site URL</span>
+								<input name="siteUrl" value="${safeSiteUrl}" class="w-full rounded border border-border-strong bg-global-bg px-3 py-2 text-sm" />
+							</label>
+							<div class="grid gap-3 sm:grid-cols-2">
+								<label class="flex items-center gap-3 rounded border border-border bg-global-bg/40 px-3 py-2 text-sm">
+									<input name="isActive" type="checkbox" ${feed.isActive ? "checked" : ""} />
+									<span>Active</span>
+								</label>
+								<label class="flex items-center gap-3 rounded border border-border bg-global-bg/40 px-3 py-2 text-sm">
+									<input name="aiTranslationEnabled" type="checkbox" ${feed.aiTranslationEnabled ? "checked" : ""} />
+									<span>Enable AI translation</span>
+								</label>
+							</div>
+							<div class="flex flex-wrap gap-2">
+								<button type="submit" class="rounded border border-accent-2 bg-accent-2 px-4 py-2 text-xs uppercase text-global-bg transition hover:opacity-85">Save</button>
+								<button type="button" data-action="delete" data-id="${safeId}" class="rounded border border-danger-border px-4 py-2 text-xs uppercase text-danger transition hover:bg-danger-bg">Delete</button>
+							</div>
+						</form>
+					</div>
+				</details>`;
+			})
+			.join("");
+	}
+
+	async function loadAll() {
+		clearFeedback();
+		const [feedsResponse, aiRetryResponse] = await Promise.all([
+			fetch("/api/feed/sources", {
+				headers: { Accept: "application/json" },
+			}),
+			fetch("/api/feed/items/ai-retry", {
+				headers: { Accept: "application/json" },
+			}),
+		]);
+		const [feedsData, aiRetryData] = (await Promise.all([
+			feedsResponse.json(),
+			aiRetryResponse.json(),
+		])) as [
+			{ error?: string; feeds?: FeedSourceRecord[] },
+			{ error?: string; failedCount?: number },
+		];
+
+		if (!feedsResponse.ok) throw new Error(feedsData.error || "Failed to load feeds");
+		if (!aiRetryResponse.ok) {
+			throw new Error(aiRetryData.error || "Failed to load AI retry status");
+		}
+
+		updateRetryAiButton(Number(aiRetryData.failedCount || 0));
+		renderFeeds(feedsData.feeds ?? []);
+	}
+
+	createForm?.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		const form = event.currentTarget;
+		if (!(form instanceof HTMLFormElement)) return;
+		const submitButton = form.querySelector('button[type="submit"]');
+		if (submitButton instanceof HTMLButtonElement) {
+			submitButton.disabled = true;
+			submitButton.textContent = "Adding...";
+		}
+		const { response, data } = await createFeedSource(getFeedPayload(form));
+		if (submitButton instanceof HTMLButtonElement) {
+			submitButton.disabled = false;
+			submitButton.textContent = "Add feed source";
+		}
+		if (!response.ok) {
+			setFeedback(data.error || "Failed to create feed source", "error");
+			return;
+		}
+		form.reset();
+		closeCreateDialog();
+		setFeedback(
+			`Feed source added${data.feed?.title ? `: ${data.feed.title}` : ""}. Metadata fetched and the feed was queued for ingestion.`,
+		);
+		await loadAll();
+	});
+
+	openCreateButton?.addEventListener("click", openCreateDialog);
+	importOpmlButton?.addEventListener("click", () => {
+		if (opmlInput instanceof HTMLInputElement) {
+			opmlInput.click();
+		}
+	});
+	opmlInput?.addEventListener("change", async (event) => {
+		const target = event.currentTarget;
+		if (!(target instanceof HTMLInputElement)) return;
+		const file = target.files?.[0];
+		target.value = "";
+		if (!file) return;
+
+		if (importOpmlButton instanceof HTMLButtonElement) {
+			importOpmlButton.disabled = true;
+			importOpmlButton.textContent = "Importing...";
+		}
+
+		try {
+			await importFeedOpml(file);
+		} catch (error) {
+			setFeedback(error instanceof Error ? error.message : "Failed to import OPML", "error");
+		} finally {
+			if (importOpmlButton instanceof HTMLButtonElement) {
+				importOpmlButton.disabled = false;
+				importOpmlButton.textContent = "Import OPML";
+			}
+		}
+	});
+
+	createDialog?.addEventListener("click", (event) => {
+		if (!(createDialog instanceof HTMLDialogElement)) return;
+		if (event.target === createDialog) {
+			closeCreateDialog();
+		}
+	});
+
+	document.querySelector("[data-close-create-feed]")?.addEventListener("click", closeCreateDialog);
+
+	refreshButton?.addEventListener("click", async () => {
+		try {
+			await loadAll();
+			setFeedback("Feed data refreshed.");
+		} catch (error) {
+			setFeedback(error instanceof Error ? error.message : "Failed to refresh feed data", "error");
+		}
+	});
+
+	syncButton?.addEventListener("click", async () => {
+		const response = await fetch("/api/feed/sync", { method: "POST" });
+		const data = (await response.json()) as { error?: string; run?: { pending?: number } };
+		if (!response.ok) {
+			setFeedback(data.error || "Failed to start feed sync", "error");
+			return;
+		}
+		setFeedback(
+			`Feed sync queued${data.run?.pending ? ` for ${data.run.pending} active feeds` : ""}.`,
+		);
+	});
+
+	retryAiButton?.addEventListener("click", async () => {
+		if (!(retryAiButton instanceof HTMLButtonElement)) return;
+		retryAiButton.disabled = true;
+		const originalText = retryAiButton.textContent;
+		retryAiButton.textContent = "Retrying...";
+
+		try {
+			const response = await fetch("/api/feed/items/ai-retry", { method: "POST" });
+			const data = (await response.json()) as { error?: string; retriedCount?: number };
+			if (!response.ok) {
+				setFeedback(data.error || "Failed to retry AI items", "error");
+				return;
+			}
+
+			const retriedCount = Number(data.retriedCount || 0);
+			setFeedback(
+				retriedCount > 0
+					? `Queued AI retry for ${retriedCount} failed item${retriedCount === 1 ? "" : "s"}.`
+					: "No failed AI items to retry.",
+			);
+			await loadAll();
+		} catch (error) {
+			setFeedback(error instanceof Error ? error.message : "Failed to retry AI items", "error");
+		} finally {
+			if (
+				retryAiButton.textContent === "Retrying..." ||
+				retryAiButton.textContent === originalText
+			) {
+				updateRetryAiButton(failedAiCount);
+			}
+		}
+	});
+
+	feedsList?.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		const form = event.target;
+		if (!(form instanceof HTMLFormElement)) return;
+		const feedId = form.dataset.feedId;
+		if (!feedId) return;
+
+		const response = await fetch(`/api/feed/sources/${encodeURIComponent(feedId)}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(getEditableFeedPayload(form)),
 		});
-	</script>
-</Layout>
+		const data = (await response.json()) as { error?: string };
+		if (!response.ok) {
+			setFeedback(data.error || "Failed to update feed source", "error");
+			return;
+		}
+
+		setFeedback("Feed source updated.");
+		await loadAll();
+	});
+
+	feedsList?.addEventListener("click", async (event) => {
+		const target = event.target;
+		if (!(target instanceof HTMLButtonElement)) return;
+		if (target.dataset.action !== "delete" || !target.dataset.id) return;
+
+		const response = await fetch(`/api/feed/sources/${encodeURIComponent(target.dataset.id)}`, {
+			method: "DELETE",
+		});
+		const data = (await response.json()) as { error?: string };
+		if (!response.ok) {
+			setFeedback(data.error || "Failed to delete feed source", "error");
+			return;
+		}
+
+		setFeedback("Feed source deleted.");
+		await loadAll();
+	});
+
+	loadAll().catch((error) => {
+		setFeedback(error instanceof Error ? error.message : "Failed to load Dashboard Feed", "error");
+	});
+</script>

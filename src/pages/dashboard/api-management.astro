@@ -14,9 +14,9 @@ const user = Astro.locals.user;
 		description: "Manage bearer tokens for fdke.vin internal API endpoints.",
 	}}
 >
-	<section class="space-y-6">
+	<section id="api-management-root" data-scopes={JSON.stringify(API_SCOPES)} class="space-y-6">
 		<div class="space-y-3">
-			<p class="text-[11px] tracking-[0.42em] text-zinc-500 uppercase dark:text-zinc-400">
+			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
 				<a href="/dashboard" class="hover:underline">Dashboard</a> / API
 			</p>
 			<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -25,9 +25,8 @@ const user = Astro.locals.user;
 				</div>
 				{
 					user && (
-						<div class="rounded border border-zinc-200 px-3 py-2 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">
-							Signed in as{" "}
-							<span class="font-medium text-zinc-900 dark:text-zinc-100">{user.email}</span>
+						<div class="border-border bg-surface text-muted rounded border px-3 py-2 text-sm">
+							Signed in as <span class="text-accent-2 font-medium">{user.email}</span>
 						</div>
 					)
 				}
@@ -35,28 +34,28 @@ const user = Astro.locals.user;
 		</div>
 
 		<div class="space-y-4">
-			<div class="rounded border border-zinc-200 p-4 md:p-5 dark:border-zinc-800">
+			<div class="border-border bg-surface rounded border p-4 md:p-5">
 				<div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
 					<div class="space-y-1">
-						<h2 class="text-lg font-semibold">Create Tokens</h2>
+						<h2 class="text-accent-2 text-lg font-semibold">Create Tokens</h2>
 					</div>
 				</div>
 				<form id="create-token-form" class="mt-4 space-y-4">
 					<label class="block space-y-2 text-sm">
-						<span class="text-zinc-700 dark:text-zinc-200">Token name</span>
+						<span>Token name</span>
 						<input
 							name="name"
 							required
 							placeholder="Monitoring token"
-							class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm transition outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+							class="border-border-strong bg-global-bg focus:border-accent w-full rounded border px-3 py-2 text-sm transition"
 						/>
 					</label>
 					<fieldset class="space-y-2">
-						<legend class="text-sm text-zinc-700 dark:text-zinc-200">Scopes</legend>
+						<legend class="text-sm">Scopes</legend>
 						<div class="space-y-2">
 							{
 								API_SCOPES.map((scope) => (
-									<label class="flex items-center gap-3 rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+									<label class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm">
 										<input
 											type="checkbox"
 											name="scopes"
@@ -70,16 +69,16 @@ const user = Astro.locals.user;
 						</div>
 					</fieldset>
 					<label class="block space-y-2 text-sm">
-						<span class="text-zinc-700 dark:text-zinc-200">Expire at</span>
+						<span>Expire at</span>
 						<input
 							name="expiresAt"
 							type="datetime-local"
-							class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm transition outline-none focus:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+							class="border-border-strong bg-global-bg focus:border-accent w-full rounded border px-3 py-2 text-sm transition"
 						/>
 					</label>
 					<button
 						type="submit"
-						class="w-full rounded border border-zinc-900 bg-zinc-900 px-4 py-2 text-sm text-white transition hover:bg-zinc-700 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300"
+						class="border-accent-2 bg-accent-2 text-global-bg w-full rounded border px-4 py-2 text-sm transition hover:opacity-85"
 					>
 						Create token
 					</button>
@@ -87,14 +86,12 @@ const user = Astro.locals.user;
 
 				<div
 					id="token-secret-panel"
-					class="mt-4 hidden rounded border border-emerald-300 bg-emerald-50 p-4 dark:border-emerald-800 dark:bg-emerald-900/20"
+					class="border-success-border bg-success-bg text-success mt-4 hidden rounded border p-4"
 				>
 					<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 						<div>
-							<h3 class="text-base font-semibold text-emerald-950 dark:text-emerald-100">
-								New Token Secret
-							</h3>
-							<p class="mt-1 text-sm text-emerald-900 dark:text-emerald-200">
+							<h3 class="text-base font-semibold">New Token Secret</h3>
+							<p class="mt-1 text-sm opacity-90">
 								Copy this now. It will not be shown again after this response.
 							</p>
 						</div>
@@ -103,6 +100,7 @@ const user = Astro.locals.user;
 						<CodePanel
 							title="Token"
 							code="Token will appear here after creation or rotation."
+							copyable={true}
 							copyValue=""
 							copyLabel="Copy"
 							lang="plaintext"
@@ -110,14 +108,10 @@ const user = Astro.locals.user;
 					</div>
 				</div>
 
-				<div
-					class="mt-4 rounded border border-zinc-200 p-4 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300"
-				>
+				<div class="border-border text-muted mt-4 rounded border p-4 text-sm">
 					<div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 						<div>
-							<h3 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-								Using bearer auth
-							</h3>
+							<h3 class="text-accent-2 text-base font-semibold">Using bearer auth</h3>
 						</div>
 					</div>
 					<div id="curl-command-block" class="mt-3">
@@ -132,15 +126,15 @@ const user = Astro.locals.user;
 				</div>
 			</div>
 
-			<div class="rounded border border-zinc-200 p-4 md:p-5 dark:border-zinc-800">
+			<div class="border-border bg-surface space-y-4 rounded border p-4 md:p-5">
 				<div class="flex items-start justify-between gap-4">
 					<div class="space-y-1">
-						<h2 class="text-lg font-semibold">Issued Tokens</h2>
+						<h2 class="text-accent-2 text-lg font-semibold">Issued Tokens</h2>
 					</div>
 					<button
 						id="refresh-tokens"
 						type="button"
-						class="rounded border border-zinc-300 px-3 py-2 text-xs tracking-[0.18em] uppercase transition-colors hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+						class="border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition-colors"
 					>
 						Refresh
 					</button>
@@ -148,7 +142,7 @@ const user = Astro.locals.user;
 				<div id="tokens-feedback" class="hidden rounded border px-3 py-2 text-sm"></div>
 				<div
 					id="tokens-empty"
-					class="rounded border border-dashed border-zinc-200 p-5 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-300"
+					class="border-border text-muted rounded border border-dashed p-5 text-sm"
 				>
 					No API tokens yet.
 				</div>
@@ -156,321 +150,331 @@ const user = Astro.locals.user;
 			</div>
 		</div>
 	</section>
-
-	<script is:inline define:vars={{ scopes: API_SCOPES }}>
-		const scopesList = scopes;
-		const tokensList = document.getElementById("tokens-list");
-		const tokensEmpty = document.getElementById("tokens-empty");
-		const tokensFeedback = document.getElementById("tokens-feedback");
-		const tokenSecretPanel = document.getElementById("token-secret-panel");
-		const createForm = document.getElementById("create-token-form");
-		const refreshButton = document.getElementById("refresh-tokens");
-		const curlSelectionLabel = document.getElementById("curl-selection-label");
-
-		let currentTokens = [];
-		let revealedTokenId = null;
-		let revealedTokenSecret = "";
-		let selectedTokenId = null;
-
-		function setCodeBlockValue(blockId, value) {
-			const codeElement = document.querySelector(`#${blockId} code`);
-			if (codeElement) {
-				codeElement.textContent = value;
-			}
-
-			const copyButton = document.querySelector(`#${blockId} [data-copy-button]`);
-			if (copyButton instanceof HTMLButtonElement) {
-				copyButton.dataset.copyValue = value;
-			}
-		}
-
-		function formatDate(value) {
-			if (!value) return "Never";
-			const date = new Date(value);
-			return Number.isNaN(date.getTime()) ? "Invalid" : date.toLocaleString();
-		}
-
-		function showFeedback(message, tone) {
-			if (!tokensFeedback) return;
-			tokensFeedback.textContent = message;
-			tokensFeedback.className = `rounded border px-3 py-2 text-sm ${tone === "error" ? "border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" : "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300"}`;
-			tokensFeedback.classList.remove("hidden");
-		}
-
-		function clearFeedback() {
-			tokensFeedback?.classList.add("hidden");
-		}
-
-		function showSecret(secret) {
-			if (!tokenSecretPanel) return;
-			setCodeBlockValue("token-secret-block", secret);
-			tokenSecretPanel.classList.remove("hidden");
-		}
-
-		function getCurlCommand(secret) {
-			const token = secret || "<token>";
-			return `curl -H "Authorization: Bearer ${token}" "https://fdke.vin/api/ping"`;
-		}
-
-		function renderCurlCommand() {
-			setCodeBlockValue(
-				"curl-command-block",
-				getCurlCommand(selectedTokenId === revealedTokenId ? revealedTokenSecret : ""),
-			);
-
-			if (!curlSelectionLabel) return;
-			if (!selectedTokenId || selectedTokenId !== revealedTokenId || !revealedTokenSecret) {
-				curlSelectionLabel.textContent = "Create or rotate a token to fill this command.";
-				return;
-			}
-
-			const token = currentTokens.find((entry) => entry.id === selectedTokenId);
-			curlSelectionLabel.textContent = token
-				? `Curl command is using ${token.name} (${token.prefix}).`
-				: "Curl command is using the latest revealed token.";
-		}
-
-		function getPayloadFromForm(form) {
-			const data = new FormData(form);
-			const expiresAt = data.get("expiresAt");
-			return {
-				name: String(data.get("name") || "").trim(),
-				scopes: data.getAll("scopes"),
-				expiresAt: expiresAt ? new Date(String(expiresAt)).toISOString() : null,
-			};
-		}
-
-		function buildTokenCard(token) {
-			const isSelected = token.id === selectedTokenId;
-			const isRevealed = token.id === revealedTokenId && Boolean(revealedTokenSecret);
-			const cardBorder = isSelected
-				? "border-emerald-400 dark:border-emerald-700"
-				: "border-zinc-200 dark:border-zinc-800";
-			const statusBadge = token.revokedAt
-				? '<span class="rounded bg-red-100 px-2 py-1 text-[11px] text-red-700 dark:bg-red-900/40 dark:text-red-300">Revoked</span>'
-				: '<span class="rounded bg-emerald-100 px-2 py-1 text-[11px] text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Active</span>';
-			const revealBadge = isRevealed
-				? '<span class="rounded bg-amber-100 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">Ready for curl</span>'
-				: "";
-			const selectedBadge = isSelected
-				? '<span class="rounded bg-emerald-100 px-2 py-1 text-[11px] text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">Selected</span>'
-				: "";
-			const revealHint = isRevealed
-				? '<p class="mb-4 rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200">Click this row to use the latest revealed token in the curl command.</p>'
-				: "";
-			const scopeOptions = scopesList
-				.map(
-					(scope) =>
-						`<label class="flex items-center gap-2 text-xs"><input type="checkbox" name="scopes" value="${scope}" ${token.scopes.includes(scope) ? "checked" : ""} /> <span class="font-mono">${scope}</span></label>`,
-				)
-				.join("");
-
-			return `<details class="rounded border ${cardBorder}" data-token-row="${token.id}">
-				<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-					<div class="space-y-2">
-						<div class="flex flex-wrap items-center gap-2">
-							<h3 class="text-base font-semibold text-zinc-900 dark:text-zinc-100">${token.name}</h3>
-							<span class="rounded bg-zinc-100 px-2 py-1 text-[11px] text-zinc-700 dark:bg-zinc-900 dark:text-zinc-200">Prefix ${token.prefix}</span>
-							${statusBadge}
-							${revealBadge}
-							${selectedBadge}
-						</div>
-						<div class="grid gap-1 text-xs text-zinc-600 dark:text-zinc-300 sm:grid-cols-3 sm:gap-3">
-							<div>Created: ${formatDate(token.createdAt)}</div>
-							<div>Last used: ${formatDate(token.lastUsedAt)}</div>
-							<div>Expires: ${formatDate(token.expiresAt)}</div>
-						</div>
-					</div>
-					<div class="shrink-0 text-xs tracking-[0.18em] text-zinc-500 uppercase dark:text-zinc-400">Edit</div>
-				</summary>
-				<div class="border-t border-zinc-200 p-4 dark:border-zinc-800">
-					${revealHint}
-					<div class="mb-4 flex flex-wrap gap-2">
-						<button type="button" data-action="rotate" data-id="${token.id}" class="rounded border border-zinc-300 px-3 py-2 text-xs uppercase transition hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800">Rotate</button>
-						<button type="button" data-action="delete" data-id="${token.id}" class="rounded border border-red-300 px-3 py-2 text-xs uppercase text-red-700 transition hover:bg-red-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/20">Delete</button>
-					</div>
-					<form class="space-y-3" data-token-id="${token.id}">
-						<label class="block space-y-2 text-sm">
-							<span>Name</span>
-							<input name="name" value="${escapeHtml(token.name)}" class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-						</label>
-						<label class="block space-y-2 text-sm">
-							<span>Expire at</span>
-							<input name="expiresAt" type="datetime-local" value="${toDatetimeLocal(token.expiresAt)}" class="w-full rounded border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900" />
-						</label>
-						<div class="grid gap-2 sm:grid-cols-2">${scopeOptions}</div>
-						<button type="submit" class="rounded border border-zinc-900 bg-zinc-900 px-4 py-2 text-xs uppercase text-white transition hover:bg-zinc-700 dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-300">Save changes</button>
-					</form>
-				</div>
-			</details>`;
-		}
-
-		function toDatetimeLocal(value) {
-			if (!value) return "";
-			const date = new Date(value);
-			if (Number.isNaN(date.getTime())) return "";
-			const offset = date.getTimezoneOffset();
-			const local = new Date(date.getTime() - offset * 60 * 1000);
-			return local.toISOString().slice(0, 16);
-		}
-
-		function escapeHtml(value) {
-			return value
-				.replaceAll("&", "&amp;")
-				.replaceAll("<", "&lt;")
-				.replaceAll(">", "&gt;")
-				.replaceAll('"', "&quot;");
-		}
-
-		function renderTokens(tokens) {
-			currentTokens = tokens;
-			if (!tokensList || !tokensEmpty) return;
-			tokensList.innerHTML = tokens.map(buildTokenCard).join("");
-			tokensEmpty.style.display = tokens.length === 0 ? "block" : "none";
-		}
-
-		function rememberRevealedToken(token, secret) {
-			revealedTokenId = token?.id ?? null;
-			revealedTokenSecret = secret;
-			selectedTokenId = token?.id ?? null;
-			showSecret(secret);
-			renderCurlCommand();
-		}
-
-		async function loadTokens() {
-			clearFeedback();
-			const response = await fetch("/api/tokens", { headers: { Accept: "application/json" } });
-			const data = await response.json();
-			if (!response.ok) {
-				throw new Error(data.error || "Failed to load tokens");
-			}
-
-			const tokens = data.tokens || [];
-			renderTokens(tokens);
-			renderCurlCommand();
-		}
-
-		createForm?.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			clearFeedback();
-			const form = event.currentTarget;
-			if (!(form instanceof HTMLFormElement)) return;
-
-			const response = await fetch("/api/tokens", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(getPayloadFromForm(form)),
-			});
-			const data = await response.json();
-			if (!response.ok) {
-				showFeedback(data.error || "Failed to create token", "error");
-				return;
-			}
-
-			form.reset();
-			for (const input of form.querySelectorAll('input[name="scopes"]')) {
-				if (input instanceof HTMLInputElement) {
-					input.checked = input.value === "api.ping";
-				}
-			}
-			rememberRevealedToken(data.token, data.secret);
-			showFeedback("Token created.", "success");
-			await loadTokens();
-		});
-
-		refreshButton?.addEventListener("click", async () => {
-			try {
-				await loadTokens();
-				showFeedback("Token list refreshed.", "success");
-			} catch (error) {
-				showFeedback(error instanceof Error ? error.message : "Failed to refresh tokens", "error");
-			}
-		});
-
-		tokensList?.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const form = event.target;
-			if (!(form instanceof HTMLFormElement)) return;
-
-			const tokenId = form.dataset.tokenId;
-			if (!tokenId) return;
-
-			const response = await fetch(`/api/tokens/${tokenId}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(getPayloadFromForm(form)),
-			});
-			const data = await response.json();
-			if (!response.ok) {
-				showFeedback(data.error || "Failed to update token", "error");
-				return;
-			}
-
-			showFeedback("Token updated.", "success");
-			await loadTokens();
-		});
-
-		tokensList?.addEventListener("click", async (event) => {
-			const target = event.target;
-			if (!(target instanceof Element)) return;
-
-			const summary = target.closest("summary");
-			if (summary instanceof HTMLElement && tokensList.contains(summary)) {
-				const details = summary.closest("details[data-token-row]");
-				const tokenId = details?.getAttribute("data-token-row");
-				if (tokenId && tokenId === revealedTokenId && revealedTokenSecret) {
-					selectedTokenId = tokenId;
-					renderCurlCommand();
-				}
-				return;
-			}
-
-			if (!(target instanceof HTMLButtonElement)) return;
-			const tokenId = target.dataset.id;
-			const action = target.dataset.action;
-			if (!tokenId || !action) return;
-
-			if (action === "delete") {
-				const response = await fetch(`/api/tokens/${tokenId}`, { method: "DELETE" });
-				const data = await response.json();
-				if (!response.ok) {
-					showFeedback(data.error || "Failed to delete token", "error");
-					return;
-				}
-
-				if (selectedTokenId === tokenId) {
-					selectedTokenId = null;
-				}
-				if (revealedTokenId === tokenId) {
-					revealedTokenId = null;
-					revealedTokenSecret = "";
-					if (tokenSecretPanel) {
-						tokenSecretPanel.classList.add("hidden");
-					}
-				}
-				renderCurlCommand();
-				showFeedback("Token deleted.", "success");
-				await loadTokens();
-				return;
-			}
-
-			if (action === "rotate") {
-				const response = await fetch(`/api/tokens/${tokenId}/rotate`, { method: "POST" });
-				const data = await response.json();
-				if (!response.ok) {
-					showFeedback(data.error || "Failed to rotate token", "error");
-					return;
-				}
-
-				rememberRevealedToken(data.token, data.secret);
-				showFeedback("Token rotated. Old token is revoked.", "success");
-				await loadTokens();
-			}
-		});
-
-		renderCurlCommand();
-		loadTokens().catch((error) => {
-			showFeedback(error instanceof Error ? error.message : "Failed to load tokens", "error");
-		});
-	</script>
 </Layout>
+
+<script>
+	import { escapeHtml } from "@/utils/html";
+
+	interface ApiTokenRecord {
+		id: string;
+		name: string;
+		prefix: string;
+		scopes: string[];
+		createdAt: string | null;
+		lastUsedAt: string | null;
+		expiresAt: string | null;
+		revokedAt: string | null;
+	}
+
+	const root = document.getElementById("api-management-root");
+	const scopesList: string[] = root?.dataset.scopes
+		? (JSON.parse(root.dataset.scopes) as string[])
+		: [];
+	const tokensList = document.getElementById("tokens-list");
+	const tokensEmpty = document.getElementById("tokens-empty");
+	const tokensFeedback = document.getElementById("tokens-feedback");
+	const tokenSecretPanel = document.getElementById("token-secret-panel");
+	const createForm = document.getElementById("create-token-form");
+	const refreshButton = document.getElementById("refresh-tokens");
+
+	let revealedTokenId: string | null = null;
+	let revealedTokenSecret = "";
+	let selectedTokenId: string | null = null;
+
+	function setCodeBlockValue(blockId: string, value: string) {
+		const codeElement = document.querySelector(`#${blockId} code`);
+		if (codeElement) {
+			codeElement.textContent = value;
+		}
+
+		const copyButton = document.querySelector(`#${blockId} [data-copy-button]`);
+		if (copyButton instanceof HTMLButtonElement) {
+			copyButton.dataset.copyValue = value;
+		}
+	}
+
+	function formatDate(value: string | null): string {
+		if (!value) return "Never";
+		const date = new Date(value);
+		return Number.isNaN(date.getTime()) ? "Invalid" : date.toLocaleString();
+	}
+
+	function showFeedback(message: string, tone: "error" | "success") {
+		if (!tokensFeedback) return;
+		tokensFeedback.textContent = message;
+		tokensFeedback.className = `rounded border px-3 py-2 text-sm ${
+			tone === "error"
+				? "border-danger-border bg-danger-bg text-danger"
+				: "border-success-border bg-success-bg text-success"
+		}`;
+		tokensFeedback.classList.remove("hidden");
+	}
+
+	function clearFeedback() {
+		tokensFeedback?.classList.add("hidden");
+	}
+
+	function showSecret(secret: string) {
+		if (!tokenSecretPanel) return;
+		setCodeBlockValue("token-secret-block", secret);
+		tokenSecretPanel.classList.remove("hidden");
+	}
+
+	function getCurlCommand(secret: string): string {
+		const token = secret || "<token>";
+		return `curl -H "Authorization: Bearer ${token}" "https://fdke.vin/api/ping"`;
+	}
+
+	function renderCurlCommand() {
+		setCodeBlockValue(
+			"curl-command-block",
+			getCurlCommand(selectedTokenId === revealedTokenId ? revealedTokenSecret : ""),
+		);
+	}
+
+	function getPayloadFromForm(form: HTMLFormElement) {
+		const data = new FormData(form);
+		const expiresAt = data.get("expiresAt");
+		return {
+			name: String(data.get("name") || "").trim(),
+			scopes: data.getAll("scopes"),
+			expiresAt: expiresAt ? new Date(String(expiresAt)).toISOString() : null,
+		};
+	}
+
+	function toDatetimeLocal(value: string | null): string {
+		if (!value) return "";
+		const date = new Date(value);
+		if (Number.isNaN(date.getTime())) return "";
+		const offset = date.getTimezoneOffset();
+		const local = new Date(date.getTime() - offset * 60 * 1000);
+		return local.toISOString().slice(0, 16);
+	}
+
+	function buildTokenCard(token: ApiTokenRecord): string {
+		const isSelected = token.id === selectedTokenId;
+		const isRevealed = token.id === revealedTokenId && Boolean(revealedTokenSecret);
+		const cardBorder = isSelected ? "border-success-border" : "border-border";
+		const statusBadge = token.revokedAt
+			? '<span class="rounded border border-danger-border bg-danger-bg px-2 py-0.5 text-[11px] text-danger">Revoked</span>'
+			: '<span class="rounded border border-success-border bg-success-bg px-2 py-0.5 text-[11px] text-success">Active</span>';
+		const revealBadge = isRevealed
+			? '<span class="rounded border border-border-strong bg-surface-hover px-2 py-0.5 text-[11px] text-accent">Ready for curl</span>'
+			: "";
+		const selectedBadge = isSelected
+			? '<span class="rounded border border-success-border bg-success-bg px-2 py-0.5 text-[11px] text-success">Selected</span>'
+			: "";
+		const revealHint = isRevealed
+			? '<p class="mb-4 rounded border border-success-border bg-success-bg px-3 py-2 text-xs text-success">Click this row to use the latest revealed token in the curl command.</p>'
+			: "";
+		const scopeOptions = scopesList
+			.map((scope) => {
+				const safeScope = escapeHtml(scope);
+				const checked = token.scopes.includes(scope) ? "checked" : "";
+				return `<label class="flex items-center gap-2 text-xs"><input type="checkbox" name="scopes" value="${safeScope}" ${checked} /> <span class="font-mono">${safeScope}</span></label>`;
+			})
+			.join("");
+		const safeId = escapeHtml(token.id);
+		const safeName = escapeHtml(token.name);
+		const safePrefix = escapeHtml(token.prefix);
+
+		return `<details class="rounded border ${cardBorder}" data-token-row="${safeId}">
+			<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+				<div class="space-y-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<h3 class="text-base font-semibold text-accent-2">${safeName}</h3>
+						<span class="rounded border border-border bg-global-bg px-2 py-0.5 text-[11px] text-muted">Prefix ${safePrefix}</span>
+						${statusBadge}
+						${revealBadge}
+						${selectedBadge}
+					</div>
+					<div class="grid gap-1 text-xs text-muted sm:grid-cols-3 sm:gap-3">
+						<div>Created: ${escapeHtml(formatDate(token.createdAt))}</div>
+						<div>Last used: ${escapeHtml(formatDate(token.lastUsedAt))}</div>
+						<div>Expires: ${escapeHtml(formatDate(token.expiresAt))}</div>
+					</div>
+				</div>
+				<div class="shrink-0 text-xs tracking-[0.18em] text-muted uppercase">Edit</div>
+			</summary>
+			<div class="border-t border-border p-4">
+				${revealHint}
+				<div class="mb-4 flex flex-wrap gap-2">
+					<button type="button" data-action="rotate" data-id="${safeId}" class="rounded border border-border-strong px-3 py-2 text-xs uppercase transition hover:bg-surface-hover">Rotate</button>
+					<button type="button" data-action="delete" data-id="${safeId}" class="rounded border border-danger-border px-3 py-2 text-xs uppercase text-danger transition hover:bg-danger-bg">Delete</button>
+				</div>
+				<form class="space-y-3" data-token-id="${safeId}">
+					<label class="block space-y-2 text-sm">
+						<span>Name</span>
+						<input name="name" value="${safeName}" class="w-full rounded border border-border-strong bg-global-bg px-3 py-2 text-sm" />
+					</label>
+					<label class="block space-y-2 text-sm">
+						<span>Expire at</span>
+						<input name="expiresAt" type="datetime-local" value="${escapeHtml(toDatetimeLocal(token.expiresAt))}" class="w-full rounded border border-border-strong bg-global-bg px-3 py-2 text-sm" />
+					</label>
+					<div class="grid gap-2 sm:grid-cols-2">${scopeOptions}</div>
+					<button type="submit" class="rounded border border-accent-2 bg-accent-2 px-4 py-2 text-xs uppercase text-global-bg transition hover:opacity-85">Save changes</button>
+				</form>
+			</div>
+		</details>`;
+	}
+
+	function renderTokens(tokens: ApiTokenRecord[]) {
+		if (!tokensList || !tokensEmpty) return;
+		tokensList.innerHTML = tokens.map(buildTokenCard).join("");
+		tokensEmpty.style.display = tokens.length === 0 ? "block" : "none";
+	}
+
+	function rememberRevealedToken(token: ApiTokenRecord | undefined, secret: string) {
+		revealedTokenId = token?.id ?? null;
+		revealedTokenSecret = secret;
+		selectedTokenId = token?.id ?? null;
+		showSecret(secret);
+		renderCurlCommand();
+	}
+
+	async function loadTokens() {
+		clearFeedback();
+		const response = await fetch("/api/tokens", { headers: { Accept: "application/json" } });
+		const data = (await response.json()) as { error?: string; tokens?: ApiTokenRecord[] };
+		if (!response.ok) {
+			throw new Error(data.error || "Failed to load tokens");
+		}
+
+		const tokens = data.tokens ?? [];
+		renderTokens(tokens);
+		renderCurlCommand();
+	}
+
+	createForm?.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		clearFeedback();
+		const form = event.currentTarget;
+		if (!(form instanceof HTMLFormElement)) return;
+
+		const response = await fetch("/api/tokens", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(getPayloadFromForm(form)),
+		});
+		const data = (await response.json()) as {
+			error?: string;
+			secret?: string;
+			token?: ApiTokenRecord;
+		};
+		if (!response.ok) {
+			showFeedback(data.error || "Failed to create token", "error");
+			return;
+		}
+
+		form.reset();
+		for (const input of form.querySelectorAll('input[name="scopes"]')) {
+			if (input instanceof HTMLInputElement) {
+				input.checked = input.value === "api.ping";
+			}
+		}
+		rememberRevealedToken(data.token, data.secret ?? "");
+		showFeedback("Token created.", "success");
+		await loadTokens();
+	});
+
+	refreshButton?.addEventListener("click", async () => {
+		try {
+			await loadTokens();
+			showFeedback("Token list refreshed.", "success");
+		} catch (error) {
+			showFeedback(error instanceof Error ? error.message : "Failed to refresh tokens", "error");
+		}
+	});
+
+	tokensList?.addEventListener("submit", async (event) => {
+		event.preventDefault();
+		const form = event.target;
+		if (!(form instanceof HTMLFormElement)) return;
+
+		const tokenId = form.dataset.tokenId;
+		if (!tokenId) return;
+
+		const response = await fetch(`/api/tokens/${encodeURIComponent(tokenId)}`, {
+			method: "PATCH",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify(getPayloadFromForm(form)),
+		});
+		const data = (await response.json()) as { error?: string };
+		if (!response.ok) {
+			showFeedback(data.error || "Failed to update token", "error");
+			return;
+		}
+
+		showFeedback("Token updated.", "success");
+		await loadTokens();
+	});
+
+	tokensList?.addEventListener("click", async (event) => {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+
+		const summary = target.closest("summary");
+		if (summary instanceof HTMLElement && tokensList.contains(summary)) {
+			const details = summary.closest("details[data-token-row]");
+			const tokenId = details?.getAttribute("data-token-row");
+			if (tokenId && tokenId === revealedTokenId && revealedTokenSecret) {
+				selectedTokenId = tokenId;
+				renderCurlCommand();
+			}
+			return;
+		}
+
+		if (!(target instanceof HTMLButtonElement)) return;
+		const tokenId = target.dataset.id;
+		const action = target.dataset.action;
+		if (!tokenId || !action) return;
+
+		if (action === "delete") {
+			const response = await fetch(`/api/tokens/${encodeURIComponent(tokenId)}`, {
+				method: "DELETE",
+			});
+			const data = (await response.json()) as { error?: string };
+			if (!response.ok) {
+				showFeedback(data.error || "Failed to delete token", "error");
+				return;
+			}
+
+			if (selectedTokenId === tokenId) {
+				selectedTokenId = null;
+			}
+			if (revealedTokenId === tokenId) {
+				revealedTokenId = null;
+				revealedTokenSecret = "";
+				tokenSecretPanel?.classList.add("hidden");
+			}
+			renderCurlCommand();
+			showFeedback("Token deleted.", "success");
+			await loadTokens();
+			return;
+		}
+
+		if (action === "rotate") {
+			const response = await fetch(`/api/tokens/${encodeURIComponent(tokenId)}/rotate`, {
+				method: "POST",
+			});
+			const data = (await response.json()) as {
+				error?: string;
+				secret?: string;
+				token?: ApiTokenRecord;
+			};
+			if (!response.ok) {
+				showFeedback(data.error || "Failed to rotate token", "error");
+				return;
+			}
+
+			rememberRevealedToken(data.token, data.secret ?? "");
+			showFeedback("Token rotated. Old token is revoked.", "success");
+			await loadTokens();
+		}
+	});
+
+	renderCurlCommand();
+	loadTokens().catch((error) => {
+		showFeedback(error instanceof Error ? error.message : "Failed to load tokens", "error");
+	});
+</script>

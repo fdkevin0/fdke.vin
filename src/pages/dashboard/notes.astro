@@ -51,11 +51,9 @@ async function applyAction(form: FormData): Promise<string> {
 }
 
 if (Astro.request.method === "POST") {
-	Astro.response.status = 303;
-	Astro.response.headers.set(
-		"Location",
-		`/dashboard/notes?message=${encodeURIComponent(await applyAction(await Astro.request.formData()))}`,
-	);
+	const redirectUrl = new URL("/dashboard/notes", Astro.url);
+	redirectUrl.searchParams.set("message", await applyAction(await Astro.request.formData()));
+	return Astro.redirect(`${redirectUrl.pathname}${redirectUrl.search}`, 303);
 }
 
 const notes = await listNotes(env);
@@ -79,11 +77,11 @@ const message = Astro.url.searchParams.get("message");
 >
 	<section class="space-y-6">
 		<div class="space-y-2">
-			<p class="text-[11px] tracking-[0.42em] text-zinc-500 uppercase dark:text-zinc-400">
+			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
 				<a href="/dashboard" class="hover:underline">Dashboard</a> / Notes
 			</p>
 			<h1 class="title text-2xl">Dashboard Notes</h1>
-			<p class="text-sm text-zinc-600 dark:text-zinc-300">
+			<p class="text-muted text-sm">
 				{notes.length} notes · {followerCount} followers
 			</p>
 		</div>
@@ -92,52 +90,52 @@ const message = Astro.url.searchParams.get("message");
 			message && (
 				<p
 					role="status"
-					class="rounded border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-300"
+					class="border-success-border bg-success-bg text-success rounded border px-3 py-2 text-sm"
 				>
 					{message}
 				</p>
 			)
 		}
 
-		<section class="space-y-3 rounded border border-zinc-200 p-4 md:p-5 dark:border-zinc-800">
-			<h2 class="text-lg font-semibold">Notes</h2>
-			{notes.length === 0 && <p class="text-sm text-zinc-500">No notes yet.</p>}
+		<section class="border-border bg-surface space-y-3 rounded border p-4 md:p-5">
+			<h2 class="text-accent-2 text-lg font-semibold">Notes</h2>
+			{notes.length === 0 && <p class="text-muted text-sm">No notes yet.</p>}
 			{
 				notes.map((note, index) => {
 					const noteCounts = counts.get(note.id) ?? { replies: 0, likes: 0, announces: 0 };
 					const replies = interactions[index]?.filter((item) => item.kind === "reply") ?? [];
 					return (
-						<details class="rounded border border-zinc-200 dark:border-zinc-800">
+						<details class="border-border rounded border">
 							<summary class="cursor-pointer p-4">
 								<a href={`/notes/${note.id}/`} class="font-semibold underline underline-offset-4">
 									{note.title ?? (note.content.slice(0, 72) || `Note ${note.id}`)}
 								</a>
-								<span class="ml-3 text-xs text-zinc-500">
+								<span class="text-muted ml-3 text-xs">
 									{note.source} · 💬 {noteCounts.replies} · ❤️ {noteCounts.likes} · 🔁{" "}
 									{noteCounts.announces}
 								</span>
 							</summary>
-							<div class="space-y-4 border-t border-zinc-200 p-4 dark:border-zinc-800">
+							<div class="border-border space-y-4 border-t p-4">
 								<form method="post">
 									<input type="hidden" name="action" value="delete-note" />
 									<input type="hidden" name="id" value={note.id} />
-									<button class="rounded border border-red-300 px-3 py-2 text-xs text-red-700 uppercase dark:border-red-800 dark:text-red-300">
+									<button class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition">
 										Delete note
 									</button>
 								</form>
 								<div class="space-y-2">
-									{replies.length === 0 && <p class="text-sm text-zinc-500">No replies.</p>}
+									{replies.length === 0 && <p class="text-muted text-sm">No replies.</p>}
 									{replies.map((reply) => (
 										<div
 											class:list={[
-												"rounded border border-zinc-200 p-3 text-sm dark:border-zinc-800",
+												"border-border rounded border p-3 text-sm",
 												{ "opacity-60": reply.hidden },
 											]}
 										>
 											<p class="font-medium">
 												{reply.actorName ?? reply.actorHandle ?? reply.actorId}
 											</p>
-											<div class="prose prose-sm prose-cactus my-2 max-w-none">
+											<div class="prose prose-sm my-2 max-w-none">
 												<Fragment set:html={reply.content ?? ""} />
 											</div>
 											<div class="flex gap-2">
@@ -148,14 +146,14 @@ const message = Astro.url.searchParams.get("message");
 														value={reply.hidden ? "show" : "hide"}
 													/>
 													<input type="hidden" name="id" value={reply.id} />
-													<button class="rounded border px-3 py-1 text-xs uppercase">
+													<button class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition">
 														{reply.hidden ? "Unhide" : "Hide"}
 													</button>
 												</form>
 												<form method="post">
 													<input type="hidden" name="action" value="delete-interaction" />
 													<input type="hidden" name="id" value={reply.id} />
-													<button class="rounded border border-red-300 px-3 py-1 text-xs text-red-700 uppercase">
+													<button class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-1 text-xs uppercase transition">
 														Remove
 													</button>
 												</form>
@@ -170,32 +168,33 @@ const message = Astro.url.searchParams.get("message");
 			}
 		</section>
 
-		<section class="space-y-4 rounded border border-zinc-200 p-4 md:p-5 dark:border-zinc-800">
-			<h2 class="text-lg font-semibold">Domain blocklist</h2>
+		<section class="border-border bg-surface space-y-4 rounded border p-4 md:p-5">
+			<h2 class="text-accent-2 text-lg font-semibold">Domain blocklist</h2>
 			<form method="post" class="flex flex-wrap gap-2">
 				<input type="hidden" name="action" value="block" />
 				<input
 					name="domain"
 					required
 					placeholder="spam.example"
-					class="flex-1 rounded border bg-transparent px-3 py-2 text-sm"
+					class="border-border-strong bg-global-bg flex-1 rounded border px-3 py-2 text-sm"
 				/>
 				<input
 					name="reason"
 					placeholder="reason (optional)"
-					class="flex-1 rounded border bg-transparent px-3 py-2 text-sm"
+					class="border-border-strong bg-global-bg flex-1 rounded border px-3 py-2 text-sm"
 				/>
 				<button
-					class="rounded bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900"
-					>Block</button
+					class="border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-sm transition hover:opacity-85"
 				>
+					Block
+				</button>
 			</form>
-			{blocklist.length === 0 && <p class="text-sm text-zinc-500">No blocked domains.</p>}
+			{blocklist.length === 0 && <p class="text-muted text-sm">No blocked domains.</p>}
 			{
 				blocklist.map((entry) => (
 					<form
 						method="post"
-						class="flex items-center justify-between gap-3 rounded border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800"
+						class="border-border flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm"
 					>
 						<input type="hidden" name="action" value="unblock" />
 						<input type="hidden" name="domain" value={entry.domain} />
@@ -203,7 +202,9 @@ const message = Astro.url.searchParams.get("message");
 							<strong>{entry.domain}</strong>
 							{entry.reason && ` · ${entry.reason}`}
 						</span>
-						<button class="rounded border px-3 py-1 text-xs uppercase">Remove</button>
+						<button class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition">
+							Remove
+						</button>
 					</form>
 				))
 			}

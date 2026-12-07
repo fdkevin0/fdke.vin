@@ -64,7 +64,7 @@ const hasCounts = counts && (counts.replies > 0 || counts.likes > 0 || counts.an
 		date={note.publishDate}
 	/>
 	<div
-		class="prose prose-sm prose-cactus mt-4 max-w-none [&>p:last-of-type]:mb-0"
+		class="prose prose-sm mt-4 max-w-none [&>p:last-of-type]:mb-0"
 		class:list={{ "line-clamp-6": isPreview }}
 		set:html={html}
 	/>

@@ -20,7 +20,7 @@ export default {
 							borderLeftWidth: "0",
 						},
 						code: {
-							border: "1px dotted #666",
+							border: "1px dotted var(--color-border-strong)",
 							borderRadius: "2px",
 						},
 						kbd: {
@@ -55,13 +55,13 @@ export default {
 							borderBottomWidth: "none",
 						},
 						tfoot: {
-							borderTop: "1px dashed #666",
+							borderTop: "1px dashed var(--color-border-strong)",
 						},
 						thead: {
 							borderBottomWidth: "none",
 						},
 						"thead th": {
-							borderBottom: "1px dashed #666",
+							borderBottom: "1px dashed var(--color-border-strong)",
 							fontWeight: "700",
 						},
 						'th[align="center"], td[align="center"]': {
@@ -72,10 +72,6 @@ export default {
 						},
 						'th[align="left"], td[align="left"]': {
 							"text-align": "left",
-						},
-						".expressive-code": {
-							marginTop: "calc(var(--spacing)*4)",
-							marginBottom: "calc(var(--spacing)*4)",
 						},
 					},
 				},

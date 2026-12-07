@@ -88,7 +88,7 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 		})),
 	}}
 >
-	<section>
+	<section id="reading-root" data-config={JSON.stringify({ copy, initialDisplayMode, siteLang })}>
 		<div class="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 			<h1 class="title">{copy.title}</h1>
 			<div class="flex flex-wrap items-center gap-3">
@@ -127,32 +127,69 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 
 		<div id="reading-tabs" class="mt-6 flex hidden flex-wrap gap-x-3 gap-y-2"></div>
 
-		<div
-			id="reading-loading"
-			class="bg-global-text/5 mt-6 rounded-md px-4 py-3 text-sm text-zinc-600 dark:text-zinc-300"
-		>
+		<div id="reading-loading" class="bg-global-text/5 text-muted mt-6 rounded-md px-4 py-3 text-sm">
 			{copy.loading}
 		</div>
 
 		<div
 			id="reading-empty"
-			class="bg-global-text/5 mt-6 hidden rounded-md px-4 py-3 text-sm text-zinc-600 dark:text-zinc-300"
+			class="bg-global-text/5 text-muted mt-6 hidden rounded-md px-4 py-3 text-sm"
 		>
 			{copy.emptyAll}
 		</div>
 
 		<div id="reading-list" class="mt-6 space-y-8 text-start"></div>
 	</section>
+</Layout>
 
-	<script
-		is:inline
-		define:vars={{
-			copy,
-			initialDisplayMode,
-			siteLang,
-		}}
-	>
-		const READING_DISPLAY_STORAGE_KEY = "reading-display-mode";
+<script>
+	import { escapeHtml } from "@/utils/html";
+
+	type DisplayMode = "original" | "translated";
+
+	interface ReadingCopy {
+		emptyAll: string;
+		emptyFeed: string;
+		feedbackLoad: string;
+		feedbackVisibility: string;
+		filterAll: string;
+		modeOriginalHint: string;
+		modeTranslatedHint: string;
+		noDate: string;
+		openArticle: string;
+		refresh: string;
+		refreshing: string;
+	}
+
+	interface ReadingConfig {
+		copy: ReadingCopy;
+		initialDisplayMode: DisplayMode;
+		siteLang: "en" | "ja" | "zh";
+	}
+
+	interface ReadingItem {
+		itemId: string;
+		feedId: string;
+		feedTitle: string;
+		title: string;
+		titleEn?: string | null;
+		summary?: string | null;
+		summaryEn?: string | null;
+		sourceLanguage?: string | null;
+		url: string;
+		publishedAt?: string | null;
+		clickCount: number;
+		visibleUntil?: string | null;
+	}
+
+	const READING_DISPLAY_STORAGE_KEY = "reading-display-mode";
+	const readingRoot = document.getElementById("reading-root");
+	const config = readingRoot?.dataset.config
+		? (JSON.parse(readingRoot.dataset.config) as ReadingConfig)
+		: null;
+
+	if (config) {
+		const { copy, initialDisplayMode, siteLang } = config;
 		const readingList = document.getElementById("reading-list");
 		const readingLoading = document.getElementById("reading-loading");
 		const readingEmpty = document.getElementById("reading-empty");
@@ -161,36 +198,37 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 		const readingRefresh = document.getElementById("reading-refresh");
 		const readingDisplayMode = document.getElementById("reading-display-mode");
 		const readingModeHint = document.getElementById("reading-mode-hint");
-		let allItems = [];
+
+		let allItems: ReadingItem[] = [];
 		let selectedFeedId = "";
 		let isLoadingReading = false;
-		let displayMode = initialDisplayMode;
+		let displayMode: DisplayMode = initialDisplayMode;
 
-		function escapeHtml(value) {
-			return String(value)
-				.replaceAll("&", "&amp;")
-				.replaceAll("<", "&lt;")
-				.replaceAll(">", "&gt;")
-				.replaceAll('"', "&quot;");
-		}
-
-		function normalizeDisplayMode(value) {
+		function normalizeDisplayMode(value: string | null | undefined): DisplayMode | undefined {
 			return value === "original" || value === "translated" ? value : undefined;
 		}
 
-		function readStoredDisplayMode() {
+		function readStoredDisplayMode(): DisplayMode | undefined {
 			return normalizeDisplayMode(localStorage.getItem(READING_DISPLAY_STORAGE_KEY));
 		}
 
-		function writeStoredDisplayMode(value) {
+		function writeStoredDisplayMode(value: DisplayMode) {
 			localStorage.setItem(READING_DISPLAY_STORAGE_KEY, value);
 		}
 
-		function prefersOriginalByDefault() {
-			return siteLang !== "en";
+		function safeHttpUrl(rawUrl: string): string {
+			try {
+				const parsed = new URL(rawUrl);
+				if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+					return parsed.toString();
+				}
+			} catch {
+				// Invalid URL falls back to "#".
+			}
+			return "#";
 		}
 
-		function shouldShowOriginal(item, overrideMode) {
+		function shouldShowOriginal(item: ReadingItem, overrideMode?: DisplayMode): boolean {
 			const mode = overrideMode ?? displayMode;
 			if (mode === "original") {
 				return Boolean(item.sourceLanguage && item.sourceLanguage.toLowerCase() !== "en");
@@ -198,16 +236,16 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			return false;
 		}
 
-		function getFilteredItems() {
+		function getFilteredItems(): ReadingItem[] {
 			if (!selectedFeedId) return allItems;
 			return allItems.filter((item) => item.feedId === selectedFeedId);
 		}
 
-		function setError(message) {
+		function setError(message: string) {
 			if (!readingFeedback) return;
 			readingFeedback.textContent = message;
 			readingFeedback.className =
-				"mt-6 rounded-md bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-900/20 dark:text-red-300";
+				"mt-6 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger";
 			readingFeedback.classList.remove("hidden");
 		}
 
@@ -228,7 +266,7 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 				const isActive = button.dataset.readingMode === displayMode;
 				button.className = isActive
 					? "bg-global-text text-global-bg rounded-full px-3 py-1.5 transition"
-					: "text-zinc-700 hover:bg-global-text/10 dark:text-zinc-300 rounded-full px-3 py-1.5 transition";
+					: "text-muted hover:bg-global-text/10 rounded-full px-3 py-1.5 transition";
 			}
 			if (readingModeHint) {
 				readingModeHint.textContent =
@@ -236,14 +274,14 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			}
 		}
 
-		function updateLocalReadingItem(itemId, updater) {
+		function updateLocalReadingItem(itemId: string, updater: (item: ReadingItem) => void) {
 			const item = allItems.find((entry) => entry.itemId === itemId);
 			if (!item) return;
 			updater(item);
 			renderReading();
 		}
 
-		function formatPublishedAt(value) {
+		function formatPublishedAt(value: string | null | undefined): string {
 			if (!value) return copy.noDate;
 
 			return new Intl.DateTimeFormat(
@@ -258,7 +296,7 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			).format(new Date(value));
 		}
 
-		function renderTabs(items) {
+		function renderTabs(items: ReadingItem[]) {
 			if (!readingTabs) return;
 
 			const feeds = Array.from(
@@ -279,9 +317,9 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 					const isActive = tab.id === selectedFeedId;
 					const className = isActive
 						? "bg-global-text text-global-bg"
-						: "bg-global-text/5 text-zinc-700 hover:bg-global-text/10 dark:text-zinc-300";
+						: "bg-global-text/5 text-muted hover:bg-global-text/10";
 
-					return `<button type="button" data-feed-tab="${escapeHtml(tab.id)}" class="rounded-full px-4 py-1.5 text-xs  transition ${className}">
+					return `<button type="button" data-feed-tab="${escapeHtml(tab.id)}" class="rounded-full px-4 py-1.5 text-xs transition ${className}">
 						${escapeHtml(tab.title)}
 					</button>`;
 				})
@@ -289,71 +327,72 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			readingTabs.classList.remove("hidden");
 		}
 
-		function renderItems(items) {
+		function renderItems(items: ReadingItem[]) {
 			if (!readingList || !readingEmpty) return;
 			readingEmpty.textContent = selectedFeedId ? copy.emptyFeed : copy.emptyAll;
 			readingEmpty.style.display = items.length ? "none" : "block";
 			readingList.innerHTML = items
 				.map((item) => {
-					const hasOriginalLanguage =
-						item.sourceLanguage && item.sourceLanguage.toLowerCase() !== "en";
+					const sourceLanguage = item.sourceLanguage ?? "";
+					const hasOriginalLanguage = Boolean(
+						sourceLanguage && sourceLanguage.toLowerCase() !== "en",
+					);
 					const translatedTitle = item.titleEn || item.title;
 					const translatedSummary = item.summaryEn || item.summary || "";
 					const originalTitle = hasOriginalLanguage ? item.title : translatedTitle;
-					const originalSummary = hasOriginalLanguage ? item.summary : translatedSummary;
+					const originalSummary = hasOriginalLanguage ? (item.summary ?? "") : translatedSummary;
 					const pubDate = formatPublishedAt(item.publishedAt);
 					const showOriginal = shouldShowOriginal(item);
 					const titleCurrent = showOriginal ? originalTitle : translatedTitle;
 					const summaryCurrent = showOriginal ? originalSummary : translatedSummary;
-					const nextLabel = showOriginal ? "EN" : (item.sourceLanguage || "").toUpperCase();
-					const toggleTitle = showOriginal
-						? "Show EN"
-						: `Show ${(item.sourceLanguage || "").toUpperCase()}`;
+					const nextLabel = showOriginal ? "EN" : sourceLanguage.toUpperCase();
+					const toggleTitle = showOriginal ? "Show EN" : `Show ${sourceLanguage.toUpperCase()}`;
+					const safeUrl = escapeHtml(safeHttpUrl(item.url));
 
 					return `<feed-item-card class="block max-w-full" data-default-mode="${escapeHtml(displayMode)}">
-							<article data-item-id="${escapeHtml(item.itemId)}" class="grid min-w-0 max-w-full overflow-hidden rounded-md bg-global-text/5 px-4 py-3">
-								<div class="flex flex-col gap-4">
-									<div class="flex items-start justify-between gap-3">
-										<div class="min-w-0 flex-1 space-y-1">
-											<p class="text-[11px] tracking-[0.22em] text-zinc-500 uppercase dark:text-zinc-400">${escapeHtml(item.feedTitle)}</p>
-											<h2 class="title text-base">
-												<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-reading-open class="cactus-link line-clamp-2">
-													<span data-title-current>${escapeHtml(titleCurrent)}</span>
-													<span data-title-en class="hidden">${escapeHtml(translatedTitle)}</span>
-													<span data-title-original class="hidden">${escapeHtml(originalTitle)}</span>
-												</a>
-											</h2>
-										</div>
-										${
-											hasOriginalLanguage
-												? `<button type="button" data-lang-toggle data-original-language="${escapeHtml(item.sourceLanguage.toUpperCase())}" class="shrink-0 rounded-md bg-global-bg/70 px-2.5 py-1.5 text-xs  transition hover:bg-global-bg" title="${escapeHtml(toggleTitle)}">
-											<span data-lang-label>${escapeHtml(nextLabel)}</span>
-										</button>`
-												: ""
-										}
+						<article data-item-id="${escapeHtml(item.itemId)}" class="grid min-w-0 max-w-full overflow-hidden rounded-md bg-global-text/5 px-4 py-3">
+							<div class="flex flex-col gap-4">
+								<div class="flex items-start justify-between gap-3">
+									<div class="min-w-0 flex-1 space-y-1">
+										<p class="text-[11px] tracking-[0.22em] text-muted uppercase">${escapeHtml(item.feedTitle)}</p>
+										<h2 class="title text-base">
+											<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" data-reading-open class="cactus-link line-clamp-2">
+												<span data-title-current>${escapeHtml(titleCurrent)}</span>
+												<span data-title-en class="hidden">${escapeHtml(translatedTitle)}</span>
+												<span data-title-original class="hidden">${escapeHtml(originalTitle)}</span>
+											</a>
+										</h2>
 									</div>
-									<div class="prose prose-sm prose-cactus max-w-none [&>p:last-of-type]:mb-0">
-										<p class="line-clamp-4">
-											<span data-summary-current>${escapeHtml(summaryCurrent)}</span>
-											<span data-summary-en class="hidden">${escapeHtml(translatedSummary)}</span>
-											<span data-summary-original class="hidden">${escapeHtml(originalSummary)}</span>
-										</p>
-									</div>
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-										<time datetime="${escapeHtml(item.publishedAt || "")}" title="${escapeHtml(item.publishedAt || "")}">${escapeHtml(pubDate)}</time>
-										<span>•</span>
-										<span><span data-click-count>${escapeHtml(item.clickCount)}</span> clicks</span>
-										${hasOriginalLanguage ? "<span>•</span>" : ""}
-										${hasOriginalLanguage ? `<span class="text-[11px] ">${escapeHtml(item.sourceLanguage)}</span>` : ""}
-									</div>
-									<div>
-										<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer" data-reading-open class="cactus-link inline-flex items-center text-xs  text-zinc-600 dark:text-zinc-300">
-											${escapeHtml(copy.openArticle)}
-										</a>
-									</div>
+									${
+										hasOriginalLanguage
+											? `<button type="button" data-lang-toggle data-original-language="${escapeHtml(sourceLanguage.toUpperCase())}" class="shrink-0 rounded-md bg-global-bg/70 px-2.5 py-1.5 text-xs transition hover:bg-global-bg" title="${escapeHtml(toggleTitle)}">
+										<span data-lang-label>${escapeHtml(nextLabel)}</span>
+									</button>`
+											: ""
+									}
 								</div>
-							</article>
-						</feed-item-card>`;
+								<div class="prose prose-sm max-w-none [&>p:last-of-type]:mb-0">
+									<p class="line-clamp-4">
+										<span data-summary-current>${escapeHtml(summaryCurrent)}</span>
+										<span data-summary-en class="hidden">${escapeHtml(translatedSummary)}</span>
+										<span data-summary-original class="hidden">${escapeHtml(originalSummary)}</span>
+									</p>
+								</div>
+								<div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+									<time datetime="${escapeHtml(item.publishedAt || "")}" title="${escapeHtml(item.publishedAt || "")}">${escapeHtml(pubDate)}</time>
+									<span>•</span>
+									<span><span data-click-count>${escapeHtml(String(item.clickCount))}</span> clicks</span>
+									${hasOriginalLanguage ? "<span>•</span>" : ""}
+									${hasOriginalLanguage ? `<span class="text-[11px]">${escapeHtml(sourceLanguage)}</span>` : ""}
+								</div>
+								<div>
+									<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" data-reading-open class="cactus-link inline-flex items-center text-xs text-muted">
+										${escapeHtml(copy.openArticle)}
+									</a>
+								</div>
+							</div>
+						</article>
+					</feed-item-card>`;
 				})
 				.join("");
 		}
@@ -370,7 +409,7 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			try {
 				clearError();
 				const response = await fetch("/api/reading", { headers: { Accept: "application/json" } });
-				const data = await response.json();
+				const data = (await response.json()) as { error?: string; items?: ReadingItem[] };
 				if (!response.ok) {
 					throw new Error(data.error || copy.feedbackLoad);
 				}
@@ -413,7 +452,7 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 			void loadReading();
 		});
 
-		function markReadingItemOpened(itemId) {
+		function markReadingItemOpened(itemId: string) {
 			const currentItem = allItems.find((entry) => entry.itemId === itemId);
 			if (!currentItem) return;
 
@@ -435,14 +474,20 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 				keepalive: true,
 			})
 				.then(async (response) => {
-					const data = await response.json().catch(() => null);
+					const data = (await response.json().catch(() => null)) as {
+						clickCount?: number;
+						error?: string;
+						visibleUntil?: string;
+					} | null;
 					if (!response.ok) {
 						throw new Error(data?.error || copy.feedbackVisibility);
 					}
 
 					updateLocalReadingItem(itemId, (item) => {
 						item.clickCount = Number(data?.clickCount ?? item.clickCount);
-						item.visibleUntil = data?.visibleUntil || item.visibleUntil;
+						if (data?.visibleUntil) {
+							item.visibleUntil = data.visibleUntil;
+						}
 					});
 				})
 				.catch(() => {
@@ -518,5 +563,5 @@ const initialDisplayMode = siteLang === "en" ? "translated" : "original";
 		if (!customElements.get("feed-item-card")) {
 			customElements.define("feed-item-card", FeedItemCardElement);
 		}
-	</script>
-</Layout>
+	}
+</script>

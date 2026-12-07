@@ -14,6 +14,17 @@
 	--color-accent: oklch(55.27% 0.195 19.06);
 	--color-accent-2: oklch(18.15% 0 0);
 	--color-quote: oklch(55.27% 0.195 19.06);
+	--color-surface: oklch(100% 0 0);
+	--color-surface-hover: oklch(95.5% 0 0);
+	--color-border: oklch(86% 0.004 248);
+	--color-border-strong: oklch(72% 0.006 248);
+	--color-muted: oklch(48% 0.008 240);
+	--color-danger: oklch(50% 0.19 25);
+	--color-danger-border: oklch(78% 0.1 25);
+	--color-danger-bg: oklch(96.5% 0.025 25);
+	--color-success: oklch(45% 0.13 155);
+	--color-success-border: oklch(78% 0.09 155);
+	--color-success-bg: oklch(96.5% 0.025 155);
 }
 
 @layer base {
@@ -34,7 +45,23 @@
 			--color-accent: oklch(70.91% 0.1415 163.7);
 			--color-accent-2: oklch(94.66% 0 0);
 			--color-quote: oklch(94.8% 0.106 136.49);
+			--color-surface: oklch(27.5% 0.005 248);
+			--color-surface-hover: oklch(32% 0.006 248);
+			--color-border: oklch(36% 0.006 248);
+			--color-border-strong: oklch(48% 0.008 248);
+			--color-muted: oklch(68% 0.005 250);
+			--color-danger: oklch(74% 0.15 22);
+			--color-danger-border: oklch(46% 0.13 22);
+			--color-danger-bg: oklch(27% 0.055 22);
+			--color-success: oklch(75% 0.13 160);
+			--color-success-border: oklch(45% 0.1 160);
+			--color-success-bg: oklch(27% 0.045 160);
 		}
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 2px;
 	}
 
 	:target {
@@ -163,14 +190,6 @@
 		color: var(--color-accent);
 	}
 
-	.tool-button:focus-visible,
-	.tool-input:focus-visible,
-	.tool-select:focus-visible,
-	.tool-copy:focus-visible {
-		outline: 2px solid var(--color-accent);
-		outline-offset: 2px;
-	}
-
 	.tool-copy {
 		display: inline-flex;
 		flex: none;
@@ -203,7 +222,9 @@
 	}
 
 	.tool-status--danger {
-		@apply border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300;
+		border: 1px solid var(--color-danger-border);
+		background-color: var(--color-danger-bg);
+		color: var(--color-danger);
 	}
 }
 
@@ -213,8 +234,8 @@
 	--tw-prose-bullets: var(--color-global-text);
 	--tw-prose-code: var(--color-global-text);
 	--tw-prose-headings: var(--color-accent-2);
-	--tw-prose-hr: 0.5px dashed #666;
+	--tw-prose-hr: 0.5px dashed var(--color-border-strong);
 	--tw-prose-links: var(--color-global-text);
 	--tw-prose-quotes: var(--color-quote);
-	--tw-prose-th-borders: #666;
+	--tw-prose-th-borders: var(--color-border-strong);
 }
