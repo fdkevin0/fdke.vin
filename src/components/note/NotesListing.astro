@@ -1,6 +1,5 @@
 ---
 import type { HTMLTag } from "astro/types";
-import { Icon } from "astro-icon/components";
 import Note from "@/components/note/Note.astro";
 import Pagination from "@/components/Paginator.astro";
 import type { InteractionCounts, Note as NoteType } from "@/lib/ap/types";
@@ -38,7 +37,21 @@ const nextUrl = page < totalPages ? notesUrl(page + 1) : undefined;
 		Notes
 		<a class="text-accent" href="/notes/rss.xml" target="_blank">
 			<span class="sr-only">RSS feed</span>
-			<Icon aria-hidden="true" class="h-6 w-6" focusable="false" name="mdi:rss" />
+			<svg
+				aria-hidden="true"
+				class="h-6 w-6"
+				focusable="false"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+			>
+				<path d="M4 11a9 9 0 0 1 9 9"></path>
+				<path d="M4 4a16 16 0 0 1 16 16"></path>
+				<circle cx="5" cy="19" r="1" fill="currentColor"></circle>
+			</svg>
 		</a>
 	</h1>
 	{

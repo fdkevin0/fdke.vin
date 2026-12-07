@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cloudflare from "@astrojs/cloudflare";
 // Rehype plugins
@@ -7,7 +6,6 @@ import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
 import tailwind from "@tailwindcss/vite";
 import { defineConfig, envField } from "astro/config";
-import icon from "astro-icon";
 import robotsTxt from "astro-robots-txt";
 import webmanifest from "astro-webmanifest";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
@@ -22,12 +20,7 @@ export default defineConfig({
 	site: siteConfig.url,
 	session: false,
 
-	image: {
-		domains: ["webmention.io"],
-	},
-
 	integrations: [
-		icon(),
 		sitemap(),
 		mdx(),
 		robotsTxt(),
@@ -37,7 +30,7 @@ export default defineConfig({
 			short_name: "fdke.vin",
 			description: siteConfig.description,
 			lang: siteConfig.lang,
-			icon: "public/icons/icon-source.png", // the source for generating favicon & icons
+			icon: "src/assets/icon-source.png", // the source for generating favicon & icons
 			icons: [
 				{
 					src: "icons/apple-touch-icon.png", // used in src/components/BaseHead.astro L:26
@@ -103,22 +96,21 @@ export default defineConfig({
 			noExternal: ["debug"],
 		},
 		// biome-ignore lint/suspicious/noExplicitAny: Astro and Tailwind resolve incompatible Vite plugin types here.
-		plugins: [tailwind(), rawFonts([".ttf", ".woff"])] as any,
+		plugins: [tailwind()] as any,
 	},
 
 	env: {
 		schema: {
-			WEBMENTION_API_KEY: envField.string({ context: "server", access: "secret", optional: true }),
 			WEBMENTION_URL: envField.string({ context: "client", access: "public", optional: true }),
 			WEBMENTION_PINGBACK: envField.string({ context: "client", access: "public", optional: true }),
 			CLOUDFLARE_TEAM_DOMAIN: envField.string({
 				context: "server",
-				access: "secret",
+				access: "public",
 				optional: true,
 			}),
 			CLOUDFLARE_POLICY_AUD: envField.string({
 				context: "server",
-				access: "secret",
+				access: "public",
 				optional: true,
 			}),
 		},
@@ -131,19 +123,3 @@ export default defineConfig({
 		prerenderEnvironment: "node",
 	}),
 });
-
-function rawFonts(ext: string[]) {
-	return {
-		name: "vite-plugin-raw-fonts",
-		// @ts-expect-error:next-line
-		transform(_, id) {
-			if (ext.some((e) => id.endsWith(e))) {
-				const buffer = fs.readFileSync(id);
-				return {
-					code: `export default ${JSON.stringify(buffer)}`,
-					map: null,
-				};
-			}
-		},
-	};
-}

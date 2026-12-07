@@ -1,23 +1,27 @@
 ---
-import { Code } from "astro:components";
-import type { ComponentProps } from "astro/types";
 import CopyButton from "./CopyButton.astro";
-
-type CodeProps = ComponentProps<typeof Code>;
-type CodeLanguage = NonNullable<CodeProps["lang"]>;
 
 interface Props {
 	code: string;
-	lang?: CodeLanguage;
+	lang?: string;
 	title?: string;
 	copyValue?: string;
 	copyLabel?: string;
+	copyable?: boolean;
 	wrap?: boolean;
 }
 
-const { code, lang, title, copyValue, copyLabel = "Copy", wrap = true } = Astro.props as Props;
-const canCopy = typeof copyValue === "string" && copyValue.length > 0;
-const resolvedLang: CodeLanguage = lang ?? "text";
+const {
+	code,
+	lang,
+	title,
+	copyValue,
+	copyLabel = "Copy",
+	copyable,
+	wrap = true,
+} = Astro.props as Props;
+const canCopy = copyable ?? (typeof copyValue === "string" && copyValue.length > 0);
+const resolvedCopyValue = copyValue ?? "";
 ---
 
 <div data-code-copy-root class="border-global-text/20 overflow-hidden rounded border">
@@ -25,23 +29,14 @@ const resolvedLang: CodeLanguage = lang ?? "text";
 		(title || canCopy) && (
 			<div class="border-global-text/20 flex items-center justify-between gap-3 border-b px-3 py-2">
 				{title ? <p class="text-global-text/75 truncate text-xs">{title}</p> : <span />}
-				{canCopy && <CopyButton value={copyValue} label={copyLabel} variant="text" />}
+				{canCopy && <CopyButton value={resolvedCopyValue} label={copyLabel} variant="text" />}
 			</div>
 		)
 	}
-	<div class="text-sm">
-		<Code code={code} lang={resolvedLang} wrap={wrap} />
-	</div>
+	<pre
+		class:list={[
+			"bg-global-text/[0.04] text-global-text m-0 overflow-x-auto p-4 font-mono text-sm leading-relaxed",
+			wrap ? "break-words whitespace-pre-wrap" : "whitespace-pre",
+		]}
+		data-language={lang}><code class={lang ? `language-${lang}` : undefined}>{code}</code></pre>
 </div>
-
-<style>
-	:global([data-code-copy-root] pre) {
-		margin: 0;
-		border-radius: 0;
-	}
-
-	:global([data-code-copy-root] .astro-code) {
-		overflow-x: auto;
-		padding: 1rem;
-	}
-</style>

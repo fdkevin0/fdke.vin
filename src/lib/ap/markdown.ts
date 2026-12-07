@@ -1,32 +1,28 @@
-import { createMarkdownProcessor, type MarkdownRenderer } from "@astrojs/markdown-remark";
 import rehypeExternalLinks from "rehype-external-links";
+import rehypeStringify from "rehype-stringify";
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import { unified } from "unified";
 
 /**
  * Render a D1 Note's markdown `content` to HTML at request time.
  *
- * Notes lost their `.md` collection entry (and with it Astro's build-time
- * `render()`) when they moved into D1, so the SSR pages render the stored
- * markdown themselves. The processor mirrors the site's pipeline (GFM,
- * smartypants, external-link hardening) but drops Shiki syntax highlighting —
- * Notes have no fenced code, and Shiki pulls WASM that is heavier than the
- * free Worker bundle can spare. The processor is created once per isolate and
- * reused across Note rendering and delivery.
+ * Uses a minimal unified pipeline instead of `@astrojs/markdown-remark` so the
+ * Worker bundle does not pull in Shiki WASM or language grammars. The frozen
+ * processor is created once per isolate and reused across Note rendering and
+ * ActivityPub delivery.
  */
-let processorPromise: Promise<MarkdownRenderer> | null = null;
-
-function getProcessor(): Promise<MarkdownRenderer> {
-	processorPromise ??= createMarkdownProcessor({
-		gfm: true,
-		smartypants: true,
-		syntaxHighlight: false,
-		rehypePlugins: [[rehypeExternalLinks, { rel: ["noreferrer", "noopener"], target: "_blank" }]],
-	});
-	return processorPromise;
-}
+const processor = unified()
+	.use(remarkParse)
+	.use(remarkGfm)
+	.use(remarkRehype)
+	.use(rehypeExternalLinks, { rel: ["noreferrer", "noopener"], target: "_blank" })
+	.use(rehypeStringify)
+	.freeze();
 
 /** Render note markdown to an HTML fragment (no surrounding `<html>`). */
 export async function renderNoteMarkdown(markdown: string): Promise<string> {
-	const processor = await getProcessor();
-	const { code } = await processor.render(markdown);
-	return code;
+	const file = await processor.process(markdown);
+	return String(file);
 }

@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 
 import sharp from "sharp";
 
-const src = "public/icons/icon-source.png";
+const src = "src/assets/icon-source.png";
 
 const icons = [
 	[32, "public/favicon-32x32.png"],

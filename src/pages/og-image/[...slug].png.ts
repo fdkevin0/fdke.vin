@@ -4,24 +4,25 @@ import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { APIContext, InferGetStaticPropsType } from "astro";
 import satori, { type SatoriOptions } from "satori";
 import { html } from "satori-html";
-import RobotoMonoBold from "@/assets/roboto-mono-700.ttf";
-import RobotoMono from "@/assets/roboto-mono-regular.ttf";
 import { getAllPosts } from "@/data/post";
 import { siteConfig } from "@/site.config";
 import { getFormattedDate } from "@/utils/date";
 
 let wasmInitialized = false;
 
+const fontRegularPath = path.resolve("./src/assets/roboto-mono-regular.ttf");
+const fontBoldPath = path.resolve("./src/assets/roboto-mono-700.ttf");
+
 const ogOptions: SatoriOptions = {
 	fonts: [
 		{
-			data: Buffer.from(RobotoMono),
+			data: fs.readFileSync(fontRegularPath),
 			name: "Roboto Mono",
 			style: "normal",
 			weight: 400,
 		},
 		{
-			data: Buffer.from(RobotoMonoBold),
+			data: fs.readFileSync(fontBoldPath),
 			name: "Roboto Mono",
 			style: "normal",
 			weight: 700,
@@ -33,7 +34,7 @@ const ogOptions: SatoriOptions = {
 
 const iconPathCandidates = [
 	path.resolve("./public/icons/icon-120.png"),
-	path.resolve("./public/icons/icon-source.png"),
+	path.resolve("./src/assets/icon-source.png"),
 ];
 const wasmPath = path.resolve("./node_modules/@resvg/resvg-wasm/index_bg.wasm");
 const iconPath = iconPathCandidates.find((candidate) => fs.existsSync(candidate));
