@@ -6,6 +6,15 @@ import { convertCubeToNp3 } from "@/lib/tools/lut-to-np3";
 
 const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
 
+function buildContentDisposition(filename: string): string {
+	const asciiFallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+	const rfc5987 = encodeURIComponent(filename).replace(
+		/[!'()*]/g,
+		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${rfc5987}`;
+}
+
 export const POST: APIRoute = async ({ request }) => {
 	try {
 		const formData = await request.formData();
@@ -33,7 +42,7 @@ export const POST: APIRoute = async ({ request }) => {
 		return new Response(buffer as unknown as BodyInit, {
 			headers: {
 				"Cache-Control": "no-store",
-				"Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}"`,
+				"Content-Disposition": buildContentDisposition(filename),
 				"Content-Type": "application/octet-stream",
 			},
 		});

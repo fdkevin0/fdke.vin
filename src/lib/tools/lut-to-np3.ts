@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 export type CubeLut = {
 	title: string | null;
 	size: number;
@@ -288,7 +290,8 @@ function fitGlobalSaturation(lut: CubeLut): number {
 }
 
 function serializeProfile(profile: ConvertedProfile): Uint8Array {
-	const data = decodeBase64(TONECURVE_TEMPLATE_BASE64);
+	const bytes = Buffer.from(TONECURVE_TEMPLATE_BASE64, "base64");
+	const data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	writeName(data, profile.name);
 	writeQuarterStep(data, OFFSET_SHARPENING, 2, -3, 9);
 	writeQuarterStep(data, OFFSET_MID_RANGE_SHARPENING, 1, -5, 5);
@@ -419,11 +422,6 @@ function lutAt(lut: CubeLut, r: number, g: number, b: number): [number, number, 
 	return lut.table[index] ?? [0, 0, 0];
 }
 
-function decodeBase64(value: string): Uint8Array {
-	const binary = atob(value);
-	return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
-
 function hsvDegToRgb(h: number, s: number, v: number): [number, number, number] {
 	const [r, g, b] = hsvToRgb((((h % 360) + 360) % 360) / 360, clamp(s, 0, 1), clamp(v, 0, 1));
 	return [r, g, b];
@@ -472,8 +470,8 @@ function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
 	}
 }
 
-function shortestHueDelta(from: number, to: number): number {
-	return ((to - from + 180) % 360) - 180;
+export function shortestHueDelta(from: number, to: number): number {
+	return ((((to - from + 180) % 360) + 360) % 360) - 180;
 }
 
 function luminance(rgb: [number, number, number]): number {
