@@ -14,15 +14,46 @@ import { sha256Hex } from "@/lib/crypto";
 
 /** Prefix media is served from (mirrors the Telegram ingest pipeline). */
 const MEDIA_PATH = "/api/ap/media/";
+const AVATAR_FETCH_TIMEOUT_MS = 10_000;
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
-const EXT_BY_TYPE: Record<string, string> = {
-	"image/jpeg": "jpg",
-	"image/jpg": "jpg",
-	"image/png": "png",
-	"image/gif": "gif",
-	"image/webp": "webp",
-	"image/avif": "avif",
-};
+/**
+ * Read a response stream up to `maxBytes`, aborting early if the payload
+ * exceeds the cap so an adversarial remote host cannot OOM the Worker.
+ */
+async function readBoundedBytes(
+	body: ReadableStream<Uint8Array> | null,
+	maxBytes: number,
+): Promise<Uint8Array | null> {
+	if (!body) return null;
+	const reader = body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+
+	try {
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel();
+				return null;
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
+
+	const merged = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		merged.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return merged;
+}
 
 /**
  * Store `sourceUrl` in R2 (if not already stored) and return its served
@@ -41,23 +72,39 @@ export async function proxyRemoteImage(
 	}
 	if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
 
+	// Content-addressed by source URL hash; R2 `httpMetadata.contentType` carries
+	// the MIME type so we can check R2 before making any remote network request.
 	const hash = await sha256Hex(sourceUrl);
+	const key = `avatars/${hash}`;
 
 	try {
-		// Fetch first so the key carries the right extension; skip the write if the
-		// hash-keyed object already exists (content-addressed, so it's immutable).
-		const res = await fetch(sourceUrl, { redirect: "follow" });
-		if (!res.ok) return null;
-		const contentType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
-		if (!contentType.startsWith("image/")) return null;
-		const ext = EXT_BY_TYPE[contentType] ?? "bin";
-		const key = `avatars/${hash}.${ext}`;
-
 		const existing = await env.AP_BUCKET.head(key).catch(() => null);
-		if (!existing) {
-			const bytes = await res.arrayBuffer();
-			await env.AP_BUCKET.put(key, bytes, { httpMetadata: { contentType } });
+		if (existing) {
+			return `${MEDIA_PATH}${key}`;
 		}
+
+		const res = await fetch(sourceUrl, {
+			redirect: "follow",
+			signal: AbortSignal.timeout(AVATAR_FETCH_TIMEOUT_MS),
+		});
+		if (!res.ok) return null;
+
+		const contentType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
+		if (!contentType.startsWith("image/")) {
+			await res.body?.cancel();
+			return null;
+		}
+
+		const contentLength = Number(res.headers.get("content-length"));
+		if (Number.isFinite(contentLength) && contentLength > MAX_AVATAR_BYTES) {
+			await res.body?.cancel();
+			return null;
+		}
+
+		const bytes = await readBoundedBytes(res.body, MAX_AVATAR_BYTES);
+		if (!bytes || bytes.byteLength === 0) return null;
+
+		await env.AP_BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 		return `${MEDIA_PATH}${key}`;
 	} catch {
 		return null;

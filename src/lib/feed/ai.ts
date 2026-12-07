@@ -32,21 +32,21 @@ const FEED_TRANSLATION_RESPONSE_SCHEMA = {
 
 export async function processAiMessage(env: FeedEnv, itemId: string): Promise<void> {
 	if (!env.AI) {
-		console.error("[feed.ai] AI binding is not configured", { itemId });
+		console.error("[feed:ai] AI binding is not configured", { itemId });
 		await markFeedItemAiFailed(env, itemId);
 		return;
 	}
 
 	const item = await getFeedItemForAi(env, itemId);
 	if (!item) {
-		console.error("[feed.ai] feed item not found for AI processing", { itemId });
+		console.error("[feed:ai] feed item not found for AI processing", { itemId });
 		return;
 	}
 
 	await markFeedItemAiProcessing(env, itemId);
 
 	if (!item.summary) {
-		console.error("[feed.ai] feed item summary is missing", {
+		console.error("[feed:ai] feed item summary is missing", {
 			itemId,
 			title: item.title,
 			url: item.url,
@@ -64,7 +64,7 @@ export async function processAiMessage(env: FeedEnv, itemId: string): Promise<vo
 			summaryEn: result.summaryEn,
 		});
 	} catch (error) {
-		console.error("[feed.ai] AI processing failed", {
+		console.error("[feed:ai] AI processing failed", {
 			itemId,
 			title: item.title,
 			url: item.url,
@@ -99,12 +99,11 @@ async function translateContent(
 	};
 
 	const response = (await env.AI.run(FEED_TRANSLATION_MODEL as keyof AiModels, request)) as {
-		response?: string;
-		result?: { response?: string };
+		response?: unknown;
+		result?: { response?: unknown };
 	};
-	const rawResponse =
-		response?.response || response?.result?.response || JSON.stringify(response ?? {});
-	const parsed = parseAiTranslationResponse(rawResponse);
+	const payload = response?.response ?? response?.result?.response ?? response;
+	const parsed = parseAiTranslationResponse(payload);
 
 	const normalizedLanguage = parsed.language.trim().toLowerCase();
 	const language = normalizedLanguage || null;
@@ -129,12 +128,16 @@ const aiTranslationResponseSchema = z.object({
 	summary_en: z.string(),
 });
 
-function parseAiTranslationResponse(raw: string): z.output<typeof aiTranslationResponseSchema> {
-	let json: unknown;
-	try {
-		json = JSON.parse(raw.trim());
-	} catch {
-		throw new Error("AI response was not valid JSON");
+export function parseAiTranslationResponse(
+	payload: unknown,
+): z.output<typeof aiTranslationResponseSchema> {
+	let json: unknown = payload;
+	if (typeof payload === "string") {
+		try {
+			json = JSON.parse(payload.trim());
+		} catch {
+			throw new Error("AI response was not valid JSON");
+		}
 	}
 
 	const result = aiTranslationResponseSchema.safeParse(json);

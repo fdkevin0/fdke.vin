@@ -3,7 +3,7 @@ export const prerender = false;
 import type { APIRoute } from "astro";
 import { z } from "zod";
 import { getErrorMessage, jsonError, jsonNoStore, logApiError, readJson } from "@/lib/api/http";
-import { getFeedEnv } from "@/lib/feed/runtime";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { extendFeedItemVisibility } from "@/lib/feed/storage";
 
 export const POST: APIRoute = async ({ request }) => {
@@ -16,7 +16,7 @@ export const POST: APIRoute = async ({ request }) => {
 		const { itemId } = body;
 
 		const visibleUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-		const env = await getFeedEnv();
+		const env = await requireCloudflareEnv("DATABASE");
 		const clickCount = await extendFeedItemVisibility(env, itemId, visibleUntil);
 		if (clickCount === null) {
 			return jsonError(404, "Reading item not found");

@@ -26,7 +26,7 @@ The **Note lifecycle** includes authoring, album finalization, and dashboard del
 
 ## Design and storage
 
-Runtime authoring and content negotiation require D1-backed SSR Notes instead of Markdown content collections. Fedify owns protocol verification, signing, discovery, and queued delivery, with media stored in `AP_BUCKET` (`notes/{noteId}/{fileUniqueId}.jpg` for channel photos and `avatars/{sha256}.{ext}` for cached remote actor avatars, served at `/api/ap/media/[...key]`). The custom Worker entry runs federation before falling through to Astro.
+Runtime authoring and content negotiation require D1-backed SSR Notes instead of Markdown content collections. Fedify owns protocol verification, signing, discovery, and queued delivery, with media stored in `AP_BUCKET` (`notes/{noteId}/{fileUniqueId}.jpg` for channel photos and `avatars/{sha256}` for cached remote actor avatars, served at `/api/ap/media/[...key]`). The custom Worker entry lazy-loads Fedify only for ActivityPub routes and AS2/JSON-LD `Accept` requests on `/notes/*`, passing normal traffic directly to Astro.
 
 Activity ids distinguish retries from edits: `Create` uses `{noteUrl}#create`, `Update` uses `{noteUrl}#updates/{updatedDateISO}`, `Delete` uses `{noteUrl}#delete`, and `Accept(Follow)` uses `{actorUri}#accepts/{ulid}`. The outbox reconstructs `Create` activities from current Notes; it is not an audit log of edits and deletions.
 
@@ -156,7 +156,7 @@ Watch it happen live with `npx wrangler tail`:
 Once followed, replies, likes, and boosts flow back to the site:
 
 - The inbox accepts signature-verified reply `Create(Note)` (in-reply-to one of our Notes), `Like`, `Announce`, `Undo` (for `Follow`, `Like`, or `Announce`), and `Delete` (removing stored interactions by `object_id`); anything else is acknowledged and dropped. Activities from a blocklisted domain are dropped before any store write.
-- Replies render as a sanitized thread (`rehype-sanitize`) under the Note; likes and boosts render as counts. Remote avatars are proxied through R2 (`avatars/{sha256}.{ext}`) and served from `/api/ap/media/…` — never hotlinked.
+- Replies render as a sanitized thread (`rehype-sanitize`) under the Note; likes and boosts render as counts. Remote avatars are proxied through R2 (`avatars/{sha256}`) and served from `/api/ap/media/…` — never hotlinked.
 - The author moderates from **`/dashboard/notes`** (Access-protected):
   - **Notes** list shows Notes and their interactions.
   - **Delete & tombstone** removes a Note from the site and enqueues a signed `Delete(Tombstone)` to followers via `ap-delivery-queue` — closing the loop Telegram channel deletes can't (they aren't delivered as webhooks).

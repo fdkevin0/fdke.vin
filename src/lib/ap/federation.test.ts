@@ -25,6 +25,16 @@ async function testEnv(): Promise<Env> {
 		},
 	};
 	const { privateKey } = await generateCryptoKeyPair("RSASSA-PKCS1-v1_5");
+	const sampleNote = {
+		id: "01KM1P8N00SAED8ZJQHD5ZW8D6",
+		title: null,
+		content: "Hello fediverse.",
+		summary: null,
+		published_at: "2026-03-19T00:00:00.000Z",
+		updated_at: "2026-03-19T00:00:00.000Z",
+		created_at: "2026-03-19T00:00:00.000Z",
+		source: "telegram",
+	};
 	const database = {
 		prepare(query: string) {
 			const statement = {
@@ -32,21 +42,11 @@ async function testEnv(): Promise<Env> {
 					return statement;
 				},
 				async first() {
-					return query.includes("FROM ap_notes")
-						? {
-								id: "01KM1P8N00SAED8ZJQHD5ZW8D6",
-								title: null,
-								content: "Hello fediverse.",
-								summary: null,
-								published_at: "2026-03-19T00:00:00.000Z",
-								updated_at: "2026-03-19T00:00:00.000Z",
-								created_at: "2026-03-19T00:00:00.000Z",
-								source: "telegram",
-							}
-						: null;
+					if (query.includes("COUNT(*)")) return { total: 1 };
+					return query.includes("FROM ap_notes") ? sampleNote : null;
 				},
 				async all() {
-					return { results: [] };
+					return { results: query.includes("FROM ap_notes") ? [sampleNote] : [] };
 				},
 			};
 			return statement;
@@ -118,5 +118,41 @@ describe("ActivityPub federation", () => {
 			onNotAcceptable: () => new Response("astro"),
 		});
 		expect(await html.text()).toBe("astro");
+	});
+
+	it("serves a paginated outbox with COUNT(*) totalItems", async () => {
+		const env = await testEnv();
+		const federation = await createFederation(env);
+		const outbox = await federation.fetch(
+			new Request("https://fdke.vin/users/fdkevin/outbox", {
+				headers: { Accept: "application/activity+json" },
+			}),
+			{ contextData: env },
+		);
+		expect(outbox.status).toBe(200);
+		expect(await outbox.json()).toMatchObject({
+			type: "OrderedCollection",
+			totalItems: 1,
+			first: "https://fdke.vin/users/fdkevin/outbox?cursor=0",
+		});
+
+		const page = await federation.fetch(
+			new Request("https://fdke.vin/users/fdkevin/outbox?cursor=0", {
+				headers: { Accept: "application/activity+json" },
+			}),
+			{ contextData: env },
+		);
+		expect(page.status).toBe(200);
+		expect(await page.json()).toMatchObject({
+			type: "OrderedCollectionPage",
+			orderedItems: [
+				expect.objectContaining({
+					type: "Create",
+					object: expect.objectContaining({
+						id: "https://fdke.vin/notes/01KM1P8N00SAED8ZJQHD5ZW8D6/",
+					}),
+				}),
+			],
+		});
 	});
 });

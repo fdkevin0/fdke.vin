@@ -1,13 +1,6 @@
-import { XMLParser } from "fast-xml-parser";
-
-export interface FeedDocumentEntry {
-	id: string;
-	link: string | undefined;
-	title: string | undefined;
-	summary: string | undefined;
-	published: string | undefined;
-	author: string | null | undefined;
-}
+import { type AnyFeed, type AtomFeed, parseFeed } from "feedsmith";
+import { HttpError } from "@/lib/api/http";
+import type { ParsedFeedEntry } from "@/lib/feed/types";
 
 export interface FeedDocument {
 	title: string | undefined;
@@ -16,278 +9,264 @@ export interface FeedDocument {
 	generator: string | undefined;
 	language: string | undefined;
 	published: string | undefined;
-	entries: FeedDocumentEntry[] | undefined;
+	entries: ParsedFeedEntry[];
 }
-
-export const FEED_USER_AGENT = "fdke.vin feed bot/1.0 (+https://fdke.vin)";
-const FEED_XML_ENTITY_LIMIT = 100_000;
 
 export interface FeedSourceMetadata {
 	title: string;
 	siteUrl: string | null;
 }
 
-export async function resolveFeedSourceMetadata(feedUrl: string): Promise<FeedSourceMetadata> {
-	const response = await fetch(feedUrl, createFeedFetchOptions());
+export const FEED_USER_AGENT = "fdke.vin feed bot/1.0 (+https://fdke.vin)";
+const FEED_FETCH_TIMEOUT_MS = 15_000;
+const MAX_FEED_BYTES = 5 * 1024 * 1024;
+const FEED_ACCEPT_HEADER =
+	"application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9, */*;q=0.8";
+
+export async function fetchFeedText(
+	feedUrl: string,
+): Promise<{ text: string; contentType: string | null }> {
+	const response = await fetch(feedUrl, {
+		headers: {
+			"user-agent": FEED_USER_AGENT,
+			accept: FEED_ACCEPT_HEADER,
+		},
+		signal: AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS),
+	});
+
 	if (!response.ok) {
-		throw new Error(`Feed request failed with ${response.status}`);
+		throw new HttpError(400, `Feed request failed with ${response.status}`);
 	}
 
-	const feed = extractFeedDocument(await response.text(), {
+	const contentLength = Number(response.headers.get("content-length"));
+	if (Number.isFinite(contentLength) && contentLength > MAX_FEED_BYTES) {
+		await response.body?.cancel();
+		throw new HttpError(400, "Feed response exceeded maximum size limit");
+	}
+
+	const text = await readBoundedText(response, MAX_FEED_BYTES);
+	return {
+		text,
 		contentType: response.headers.get("content-type"),
-		baseUrl: feedUrl,
-	});
+	};
+}
+
+export async function resolveFeedSourceMetadata(feedUrl: string): Promise<FeedSourceMetadata> {
+	const { text } = await fetchFeedText(feedUrl);
+	const feed = extractFeedDocument(text, { baseUrl: feedUrl });
 	const title = feed.title?.trim();
 
 	if (!title) {
-		throw new Error("Feed did not provide a title");
+		throw new HttpError(400, "Feed did not provide a title");
 	}
 
 	return {
 		title,
-		siteUrl: normalizeUrl(feed.link),
+		siteUrl: resolveHttpUrl(feed.link, feedUrl) ?? null,
 	};
 }
 
 export function extractFeedDocument(
 	input: string,
-	options: { contentType?: string | null; baseUrl?: string } = {},
+	options: { baseUrl?: string } = {},
 ): FeedDocument {
-	if (isJsonFeed(input, options.contentType)) {
-		return parseJsonFeed(JSON.parse(input), options.baseUrl);
+	let parsed: AnyFeed<string>;
+	try {
+		parsed = parseFeed(input);
+	} catch {
+		throw new HttpError(400, "Feed does not contain supported item nodes");
 	}
 
-	const parser = new XMLParser({
-		ignoreAttributes: false,
-		attributeNamePrefix: "@_",
-		allowBooleanAttributes: true,
-		processEntities: {
-			enabled: true,
-			maxTotalExpansions: FEED_XML_ENTITY_LIMIT,
-		},
-	});
+	const { baseUrl } = options;
 
-	const result = parser.parse(input);
+	switch (parsed.format) {
+		case "rss": {
+			const { feed } = parsed;
+			const entries: ParsedFeedEntry[] = (feed.items ?? []).map((item, index) => {
+				const title = item.title?.trim() || "Untitled item";
+				const url =
+					resolveHttpUrl(item.link, baseUrl) ?? pickAtomLink(item.atom?.links, baseUrl) ?? "";
+				const id = item.guid?.value?.trim() || url || `${title}-${index}`;
+				const summary = normalizeSummary(item.description || item.content?.encoded);
+				const author = joinAuthors([
+					...(item.authors?.map((a) => a.name || a.email) ?? []),
+					...(item.dc?.creators ?? []),
+					item.itunes?.author,
+				]);
+				const publishedAt = normalizeDate(
+					item.pubDate ?? item.dc?.dates?.[0] ?? item.atom?.published ?? item.atom?.updated,
+				);
+				return { id, title, url, publishedAt, author, summary };
+			});
 
-	if (result.rss?.channel) {
-		return parseRssFeed(result.rss.channel, options.baseUrl);
+			return {
+				title: feed.title?.trim() || undefined,
+				link: resolveHttpUrl(feed.link, baseUrl) ?? pickAtomLink(feed.atom?.links, baseUrl),
+				description: feed.description?.trim() || undefined,
+				generator: feed.generator?.trim() || undefined,
+				language: feed.language?.trim() || undefined,
+				published: normalizeDate(feed.lastBuildDate ?? feed.pubDate) ?? undefined,
+				entries,
+			};
+		}
+
+		case "atom": {
+			const { feed } = parsed;
+			const feedAuthors = feed.authors?.map((a) => a.name) ?? [];
+			const entries: ParsedFeedEntry[] = (feed.entries ?? []).map((entry, index) => {
+				const title = entry.title?.value?.trim() || "Untitled item";
+				const url = pickAtomLink(entry.links, baseUrl) ?? "";
+				const id = entry.id?.trim() || url || `${title}-${index}`;
+				const summary = normalizeSummary(entry.summary?.value || entry.content?.value);
+				const author = joinAuthors([
+					...(entry.authors?.map((a) => a.name) ?? []),
+					...(entry.dc?.creators ?? []),
+					...(entry.authors?.length ? [] : feedAuthors),
+				]);
+				const publishedAt = normalizeDate(entry.published ?? entry.updated);
+				return { id, title, url, publishedAt, author, summary };
+			});
+
+			return {
+				title: feed.title?.value?.trim() || undefined,
+				link: pickAtomLink(feed.links, baseUrl),
+				description: feed.subtitle?.value?.trim() || undefined,
+				generator: feed.generator?.text?.trim() || undefined,
+				language: feed.xml?.lang?.trim() || undefined,
+				published: normalizeDate(feed.updated) ?? undefined,
+				entries,
+			};
+		}
+
+		case "rdf": {
+			const { feed } = parsed;
+			const entries: ParsedFeedEntry[] = (feed.items ?? []).map((item, index) => {
+				const title = item.title?.trim() || "Untitled item";
+				const url = resolveHttpUrl(item.link, baseUrl) ?? "";
+				const id =
+					item.dc?.identifiers?.[0]?.trim() ||
+					item.rdf?.about?.trim() ||
+					url ||
+					`${title}-${index}`;
+				const summary = normalizeSummary(item.description || item.content?.encoded);
+				const author = joinAuthors(item.dc?.creators ?? []);
+				const publishedAt = normalizeDate(item.dc?.dates?.[0]);
+				return { id, title, url, publishedAt, author, summary };
+			});
+
+			return {
+				title: feed.title?.trim() || undefined,
+				link: resolveHttpUrl(feed.link, baseUrl),
+				description: feed.description?.trim() || undefined,
+				generator: undefined,
+				language: feed.dc?.languages?.[0]?.trim() || undefined,
+				published: normalizeDate(feed.dc?.dates?.[0]) ?? undefined,
+				entries,
+			};
+		}
+
+		case "json": {
+			const { feed } = parsed;
+			const feedAuthors = feed.authors?.map((a) => a.name) ?? [];
+			const entries: ParsedFeedEntry[] = (feed.items ?? []).map((item, index) => {
+				const title = item.title?.trim() || "Untitled item";
+				const url = resolveHttpUrl(item.url ?? item.external_url, baseUrl) ?? "";
+				const id = item.id?.trim() || url || `${title}-${index}`;
+				const summary = normalizeSummary(item.summary || item.content_text || item.content_html);
+				const author = joinAuthors(
+					item.authors?.length ? item.authors.map((a) => a.name) : feedAuthors,
+				);
+				const publishedAt = normalizeDate(item.date_published ?? item.date_modified);
+				return { id, title, url, publishedAt, author, summary };
+			});
+
+			return {
+				title: feed.title?.trim() || undefined,
+				link: resolveHttpUrl(feed.home_page_url, baseUrl),
+				description: feed.description?.trim() || undefined,
+				generator: undefined,
+				language: feed.language?.trim() || undefined,
+				published: undefined,
+				entries,
+			};
+		}
 	}
-
-	if (result.feed?.xmlns === "http://www.w3.org/2005/Atom") {
-		return parseAtomFeed(result.feed, options.baseUrl);
-	}
-
-	if (result["rdf:RDF"]) {
-		return parseRdfFeed(result["rdf:RDF"], options.baseUrl);
-	}
-
-	throw new Error("Feed does not contain supported item nodes");
 }
 
-function createFeedFetchOptions(): RequestInit {
-	return {
-		headers: {
-			"user-agent": FEED_USER_AGENT,
-			accept:
-				"application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9, */*;q=0.8",
-		},
-		signal: AbortSignal.timeout(15000),
-	};
-}
-
-function isJsonFeed(input: string, contentType?: string | null): boolean {
-	if (contentType?.includes("json")) {
-		return true;
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+	if (!response.body) {
+		return "";
 	}
 
-	const normalized = input.trimStart();
-	return normalized.startsWith("{") || normalized.startsWith("[");
-}
-
-function normalizeUrl(value: string | undefined): string | null {
-	if (!value) {
-		return null;
-	}
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let total = 0;
+	let output = "";
 
 	try {
-		const url = new URL(value);
-		return ["http:", "https:"].includes(url.protocol) ? url.toString() : null;
+		while (true) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value) continue;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				await reader.cancel();
+				throw new HttpError(400, "Feed response exceeded maximum size limit");
+			}
+			output += decoder.decode(value, { stream: true });
+		}
+		output += decoder.decode();
+	} finally {
+		reader.releaseLock();
+	}
+
+	return output;
+}
+
+function resolveHttpUrl(link: string | undefined, baseUrl?: string): string | undefined {
+	const raw = link?.trim();
+	if (!raw) return undefined;
+
+	try {
+		const url = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+		return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : undefined;
 	} catch {
-		return null;
+		return undefined;
 	}
 }
 
-function normalizeDate(
-	value: string | null | undefined,
-	useISODateFormat = true,
+function pickAtomLink(
+	links: AtomFeed.Link<string>[] | undefined,
+	baseUrl?: string,
 ): string | undefined {
-	if (!value) {
-		return undefined;
-	}
+	if (!links?.length) return undefined;
 
-	if (useISODateFormat) {
-		const parsed = new Date(value);
-		return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
-	}
+	// RFC 4287 defaults an omitted `rel` to "alternate". Prefer alternate links
+	// over `rel="self"` feed links, falling back to any other valid link.
+	const preferred =
+		links.find((link) => !link.rel || link.rel === "alternate") ??
+		links.find((link) => link.rel !== "self") ??
+		links[0];
 
-	return value;
+	return resolveHttpUrl(preferred?.href, baseUrl);
 }
 
-function getText(value: unknown): string {
-	if (typeof value === "string") {
-		return value.trim();
-	}
-	if (typeof value === "object" && value !== null && "#text" in value) {
-		return String(value["#text"]).trim();
-	}
-	return "";
+function normalizeSummary(value: string | undefined): string | null {
+	if (!value) return null;
+	const normalized = value
+		.replace(/\r/g, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+	return normalized || null;
 }
 
-function getPureUrl(link: string | undefined, baseUrl?: string): string | undefined {
-	if (!link) {
-		return undefined;
-	}
-
-	try {
-		if (link.startsWith("http://") || link.startsWith("https://")) {
-			return link;
-		}
-		if (baseUrl) {
-			return new URL(link, baseUrl).toString();
-		}
-	} catch {
-		return undefined;
-	}
-
-	return undefined;
+function normalizeDate(value: string | Date | undefined): string | null {
+	if (!value) return null;
+	const parsed = value instanceof Date ? value : new Date(value);
+	return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
-function parseRssFeed(channel: Record<string, unknown>, baseUrl?: string): FeedDocument {
-	const items = Array.isArray(channel.item) ? channel.item : channel.item ? [channel.item] : [];
-
-	return {
-		title: getText(channel.title),
-		link: getPureUrl(getText(channel.link as string), baseUrl),
-		description: getText(channel.description),
-		generator: getText(channel.generator),
-		language: getText(channel.language),
-		published: normalizeDate(channel.lastBuildDate as string),
-		entries: items.map((item: Record<string, unknown>, index: number) => {
-			const title = getText(item.title);
-			const link = getPureUrl(getText(item.link as string), baseUrl);
-			const guid = getText(item.guid as string) || link || `${title}-${index}`;
-			const summary = getText(item.description);
-			const author =
-				getText(item.author as string) ||
-				getText(item["dc:creator"] as string) ||
-				getText(item["itunes:author"] as string) ||
-				null;
-
-			return {
-				id: guid,
-				title: title || "Untitled item",
-				link,
-				summary,
-				published: normalizeDate(item.pubDate as string),
-				author,
-			};
-		}),
-	};
-}
-
-function parseAtomFeed(feed: Record<string, unknown>, baseUrl?: string): FeedDocument {
-	const entries = Array.isArray(feed.entry) ? feed.entry : feed.entry ? [feed.entry] : [];
-
-	return {
-		title: getText(feed.title),
-		link: getPureUrl(
-			getText((feed.link as Record<string, unknown>)?.["@_href"] as string),
-			baseUrl,
-		),
-		description: getText(feed.subtitle),
-		generator: getText((feed.generator as Record<string, unknown>)?.["#text"] as string),
-		language: getText(feed.lang),
-		published: normalizeDate(feed.updated as string),
-		entries: entries.map((entry: Record<string, unknown>, index: number) => {
-			const title = getText(entry.title);
-			const linkEntry = entry.link as Record<string, unknown>;
-			const link = getPureUrl(getText(linkEntry?.["@_href"] as string), baseUrl);
-			const id = getText(entry.id as string) || link || `${title}-${index}`;
-			const summary = getText(entry.summary);
-			const author = getText((entry.author as Record<string, unknown>)?.name as string) || null;
-
-			return {
-				id,
-				title: title || "Untitled item",
-				link,
-				summary,
-				published: normalizeDate((entry.updated as string) || (entry.published as string)),
-				author,
-			};
-		}),
-	};
-}
-
-function parseRdfFeed(rdf: Record<string, unknown>, baseUrl?: string): FeedDocument {
-	const items = Array.isArray(rdf.item) ? rdf.item : rdf.item ? [rdf.item] : [];
-	const channel = rdf.channel as Record<string, unknown> | undefined;
-
-	return {
-		title: getText(channel?.title),
-		link: getPureUrl(getText(channel?.link as string), baseUrl),
-		description: getText(channel?.description),
-		generator: undefined,
-		language: undefined,
-		published: undefined,
-		entries: items.map((item: Record<string, unknown>, index: number) => {
-			const title = getText(item.title);
-			const link = getPureUrl(getText(item.link as string), baseUrl);
-			const id = getText(item["dc:identifier"] as string) || link || `${title}-${index}`;
-			const summary = getText(item.description);
-			const author = getText(item["dc:creator"] as string) || null;
-
-			return {
-				id,
-				title: title || "Untitled item",
-				link,
-				summary,
-				published: normalizeDate(item["dc:date"] as string),
-				author,
-			};
-		}),
-	};
-}
-
-function parseJsonFeed(json: unknown, baseUrl?: string): FeedDocument {
-	if (typeof json !== "object" || json === null) {
-		throw new Error("Invalid JSON feed");
-	}
-
-	const feed = json as Record<string, unknown>;
-	const items = Array.isArray(feed.items) ? feed.items : [];
-
-	return {
-		title: getText(feed.title),
-		link: getPureUrl(getText(feed.home_page_url as string), baseUrl),
-		description: getText(feed.description),
-		generator: getText(feed.generator),
-		language: getText(feed.language),
-		published: normalizeDate((feed.last_modified as string) || (feed.expiration_date as string)),
-		entries: items.map((item: Record<string, unknown>, index: number) => {
-			const title = getText(item.title);
-			const link = getPureUrl(getText(item.url as string), baseUrl);
-			const id = getText(item.id as string) || link || `${title}-${index}`;
-			const summary = getText(item.summary);
-			const author = getText(item.author as string) || null;
-
-			return {
-				id,
-				title: title || "Untitled item",
-				link,
-				summary,
-				published: normalizeDate((item.date_published as string) || (item.date_modified as string)),
-				author,
-			};
-		}),
-	};
+function joinAuthors(names: (string | undefined)[]): string | null {
+	const unique = [...new Set(names.map((name) => name?.trim()).filter((v): v is string => !!v))];
+	return unique.length > 0 ? unique.join(", ") : null;
 }

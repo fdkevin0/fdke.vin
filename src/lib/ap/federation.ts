@@ -38,7 +38,7 @@ import { loadActorKeyPair } from "@/lib/ap/keys";
 import { renderNoteMarkdown } from "@/lib/ap/markdown";
 import { sanitizeRemoteHtml } from "@/lib/ap/sanitize";
 import { buildNoteObject } from "@/lib/ap/serialize";
-import { getNoteById, listNoteAttachments, listNotes } from "@/lib/ap/storage";
+import { countNotes, getNoteById, listNoteAttachments, listNotesPage } from "@/lib/ap/storage";
 import type { NoteAttachment } from "@/lib/ap/types";
 import { ulid } from "@/lib/ap/ulid";
 import { siteConfig } from "@/site.config";
@@ -90,10 +90,16 @@ builder.setObjectDispatcher(As2Note, "/notes/{id}/", async (ctx, { id }) => {
 	return buildNoteObject(note, activityOptions(ctx, htmlContent, attachments));
 });
 
+const OUTBOX_PAGE_SIZE = 20;
+
 builder
-	.setOutboxDispatcher("/users/{identifier}/outbox", async (ctx, identifier) => {
+	.setOutboxDispatcher("/users/{identifier}/outbox", async (ctx, identifier, cursor) => {
 		if (identifier !== AP_USERNAME) return null;
-		const notes = await listNotes(ctx.data);
+		if (cursor !== null && !/^\d+$/.test(cursor)) return null;
+		const offset = cursor === null ? 0 : Number.parseInt(cursor, 10);
+		const rows = await listNotesPage(ctx.data, { limit: OUTBOX_PAGE_SIZE + 1, offset });
+		const hasMore = rows.length > OUTBOX_PAGE_SIZE;
+		const notes = hasMore ? rows.slice(0, OUTBOX_PAGE_SIZE) : rows;
 		return {
 			items: await Promise.all(
 				notes.map(async (note) => {
@@ -108,11 +114,12 @@ builder
 					);
 				}),
 			),
+			nextCursor: hasMore ? String(offset + OUTBOX_PAGE_SIZE) : null,
+			prevCursor: offset > 0 ? String(Math.max(0, offset - OUTBOX_PAGE_SIZE)) : null,
 		};
 	})
-	.setCounter(async (ctx, identifier) =>
-		identifier === AP_USERNAME ? (await listNotes(ctx.data)).length : null,
-	);
+	.setCounter(async (ctx, identifier) => (identifier === AP_USERNAME ? countNotes(ctx.data) : null))
+	.setFirstCursor(async (_ctx, identifier) => (identifier === AP_USERNAME ? "0" : null));
 
 builder
 	.setFollowersDispatcher("/users/{identifier}/followers", async (ctx, identifier) => {

@@ -1,5 +1,5 @@
 import type { FeedEnv } from "@/lib/feed/runtime";
-import { listActiveFeedSources } from "@/lib/feed/storage";
+import { listActiveFeedSources, sendQueueBatches } from "@/lib/feed/storage";
 import type { FeedRunState } from "@/lib/feed/types";
 import { FEED_COORDINATOR_NAME } from "@/lib/feed/types";
 
@@ -10,14 +10,9 @@ export async function triggerFeedRun(
 	env: FeedEnv,
 	trigger: FeedRunState["trigger"],
 	triggeredByEmail: string | null,
-) {
+): Promise<FeedRunState> {
 	const stub = env.FEED_COORDINATOR.get(env.FEED_COORDINATOR.idFromName(FEED_COORDINATOR_NAME));
-	const response = await stub.fetch("https://feed-coordinator.internal/runs/start", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ trigger, triggeredByEmail }),
-	});
-	return response.json();
+	return stub.startRun({ trigger, triggeredByEmail });
 }
 
 export async function startRun(
@@ -51,19 +46,15 @@ export async function startRun(
 
 	await state.storage.put(RUN_STATE_KEY, nextState);
 	await state.storage.setAlarm(Date.now() + RUN_TIMEOUT_MS);
-	for (let index = 0; index < feeds.length; index += 100) {
-		const slice = feeds.slice(index, index + 100);
-		await env.RSS_FETCH_QUEUE.sendBatch(
-			slice.map((feed) => ({
-				body: {
-					runId,
-					feedId: feed.id,
-					feedUrl: feed.feedUrl,
-					aiTranslationEnabled: feed.aiTranslationEnabled,
-				},
-			})),
-		);
-	}
+	await sendQueueBatches(
+		env.RSS_FETCH_QUEUE,
+		feeds.map((feed) => ({
+			runId,
+			feedId: feed.id,
+			feedUrl: feed.feedUrl,
+			aiTranslationEnabled: feed.aiTranslationEnabled,
+		})),
+	);
 
 	return nextState;
 }

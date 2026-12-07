@@ -84,9 +84,8 @@ if (isListing) {
 		return Astro.rewrite("/404");
 	}
 
-	const attachments = await listNoteAttachments(env, note.id);
-
-	const [html, replies, counts] = await Promise.all([
+	const [attachments, html, replies, counts] = await Promise.all([
+		listNoteAttachments(env, note.id),
 		renderNoteMarkdown(note.content),
 		listRepliesForNote(env, note.id),
 		countInteractionsForNote(env, note.id),

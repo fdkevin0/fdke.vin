@@ -1,18 +1,15 @@
 import { getErrorMessage } from "@/lib/api/http";
-import { extractFeedDocument, FEED_USER_AGENT } from "@/lib/feed/extractor";
+import { extractFeedDocument, fetchFeedText } from "@/lib/feed/extractor";
 import type { FeedEnv } from "@/lib/feed/runtime";
 import {
 	queueAiMessages,
 	recordFeedFetchFailure,
 	recordFeedFetchSuccess,
-	upsertFeedEntry,
+	upsertFeedEntries,
 } from "@/lib/feed/storage";
-import {
-	FEED_COORDINATOR_NAME,
-	type FeedAiMessage,
-	type FeedFetchMessage,
-	type ParsedFeedEntry,
-} from "@/lib/feed/types";
+import { FEED_COORDINATOR_NAME, type FeedAiMessage, type FeedFetchMessage } from "@/lib/feed/types";
+
+const MAX_ENTRIES_PER_FETCH = 30;
 
 export async function processFeedFetchMessage(
 	env: FeedEnv,
@@ -21,38 +18,22 @@ export async function processFeedFetchMessage(
 	let ok = false;
 
 	try {
-		const response = await fetch(message.feedUrl, {
-			headers: {
-				"user-agent": FEED_USER_AGENT,
-				accept:
-					"application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml;q=0.9, */*;q=0.8",
-			},
+		const { text } = await fetchFeedText(message.feedUrl);
+		const feed = extractFeedDocument(text, { baseUrl: message.feedUrl });
+		if (feed.entries.length === 0) {
+			throw new Error("Feed does not contain supported item nodes");
+		}
+
+		const entries = feed.entries.slice(0, MAX_ENTRIES_PER_FETCH);
+		const savedEntries = await upsertFeedEntries(env, {
+			feedId: message.feedId,
+			aiTranslationEnabled: message.aiTranslationEnabled,
+			entries,
 		});
 
-		if (!response.ok) {
-			throw new Error(`Feed request failed with ${response.status}`);
-		}
-
-		const rawFeed = await response.text();
-		const entries = parseFeedEntries(rawFeed, {
-			contentType: response.headers.get("content-type"),
-			baseUrl: message.feedUrl,
-		}).slice(0, 30);
-		const aiMessages: FeedAiMessage[] = [];
-
-		for (const entry of entries) {
-			const saved = await upsertFeedEntry(env, {
-				feedId: message.feedId,
-				aiTranslationEnabled: message.aiTranslationEnabled,
-				entry,
-			});
-
-			if (saved.shouldQueueAi) {
-				aiMessages.push({
-					itemId: saved.itemId,
-				});
-			}
-		}
+		const aiMessages: FeedAiMessage[] = savedEntries
+			.filter((saved) => saved.shouldQueueAi)
+			.map((saved) => ({ itemId: saved.itemId }));
 
 		await queueAiMessages(env, aiMessages);
 		await recordFeedFetchSuccess(env, message.feedId);
@@ -76,52 +57,5 @@ async function notifyCoordinator(
 	payload: { runId: string; ok: boolean },
 ): Promise<void> {
 	const stub = env.FEED_COORDINATOR.get(env.FEED_COORDINATOR.idFromName(FEED_COORDINATOR_NAME));
-	await stub.fetch("https://feed-coordinator.internal/runs/complete", {
-		method: "POST",
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(payload),
-	});
-}
-
-function parseFeedEntries(
-	input: string,
-	options: { contentType?: string | null; baseUrl?: string },
-): ParsedFeedEntry[] {
-	const feed = extractFeedDocument(input, options);
-	const entries = feed.entries ?? [];
-
-	if (entries.length === 0) {
-		throw new Error("Feed does not contain supported item nodes");
-	}
-
-	return entries.map((entry, index) => {
-		const title = entry.title?.trim() || "Untitled item";
-		const link = entry.link?.trim() || "";
-		const guid = entry.id?.trim() || link || `${title}-${index}`;
-		const summary = normalizeSummary(entry.summary?.trim() || "");
-
-		return {
-			id: guid,
-			title,
-			url: link,
-			publishedAt: normalizeDate(entry.published || null),
-			author: entry.author ?? null,
-			summary: summary || null,
-		};
-	});
-}
-
-function normalizeSummary(value: string): string {
-	return value
-		.replace(/\r/g, "")
-		.replace(/\n{3,}/g, "\n\n")
-		.trim();
-}
-
-function normalizeDate(value: string | null): string | null {
-	if (!value) {
-		return null;
-	}
-	const parsed = new Date(value);
-	return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+	await stub.completeRunFeed(payload);
 }

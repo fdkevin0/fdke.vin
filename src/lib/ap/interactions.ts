@@ -157,6 +157,9 @@ export async function countInteractionsForNote(
 	);
 }
 
+/** D1 caps bound parameters per statement at 100; stay comfortably below. */
+const IN_CLAUSE_CHUNK_SIZE = 80;
+
 /**
  * Reply/like/announce counts for many Notes at once, keyed by Note id (dashboard
  * note list). Hidden replies are excluded from the reply count. Notes with no
@@ -167,22 +170,36 @@ export async function interactionCountsForNotes(
 	noteIds: string[],
 ): Promise<Map<string, InteractionCounts>> {
 	const map = new Map<string, InteractionCounts>();
-	if (noteIds.length === 0) return map;
-	const placeholders = noteIds.map((_, i) => `?${i + 1}`).join(", ");
-	const result = await env.DATABASE.prepare(
-		`SELECT note_id, kind, COUNT(*) AS total
-		 FROM ap_interactions
-		 WHERE note_id IN (${placeholders}) AND NOT (kind = 'reply' AND hidden = 1)
-		 GROUP BY note_id, kind`,
-	)
-		.bind(...noteIds)
-		.all<{ note_id: string; kind: InteractionKind; total: number }>();
-	for (const row of result.results ?? []) {
-		const entry = map.get(row.note_id) ?? { replies: 0, likes: 0, announces: 0 };
-		if (row.kind === "reply") entry.replies = row.total;
-		else if (row.kind === "like") entry.likes = row.total;
-		else if (row.kind === "announce") entry.announces = row.total;
-		map.set(row.note_id, entry);
+	const uniqueIds = [...new Set(noteIds)];
+	if (uniqueIds.length === 0) return map;
+
+	const statements: D1PreparedStatement[] = [];
+	for (let offset = 0; offset < uniqueIds.length; offset += IN_CLAUSE_CHUNK_SIZE) {
+		const chunk = uniqueIds.slice(offset, offset + IN_CLAUSE_CHUNK_SIZE);
+		const placeholders = chunk.map((_, i) => `?${i + 1}`).join(", ");
+		statements.push(
+			env.DATABASE.prepare(
+				`SELECT note_id, kind, COUNT(*) AS total
+				 FROM ap_interactions
+				 WHERE note_id IN (${placeholders}) AND NOT (kind = 'reply' AND hidden = 1)
+				 GROUP BY note_id, kind`,
+			).bind(...chunk),
+		);
+	}
+
+	const results = await env.DATABASE.batch<{
+		note_id: string;
+		kind: InteractionKind;
+		total: number;
+	}>(statements);
+	for (const result of results) {
+		for (const row of result.results ?? []) {
+			const entry = map.get(row.note_id) ?? { replies: 0, likes: 0, announces: 0 };
+			if (row.kind === "reply") entry.replies = row.total;
+			else if (row.kind === "like") entry.likes = row.total;
+			else if (row.kind === "announce") entry.announces = row.total;
+			map.set(row.note_id, entry);
+		}
 	}
 	return map;
 }

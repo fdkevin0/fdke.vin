@@ -1,8 +1,15 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { getErrorMessage, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
-import { requireAccessUser } from "@/lib/api/tokens/request";
+import {
+	errorResponse,
+	getErrorMessage,
+	HttpError,
+	jsonError,
+	jsonNoStore,
+	logApiError,
+	requireAccessUser,
+} from "@/lib/api/http";
 import { resolveFeedSourceMetadata } from "@/lib/feed/extractor";
 import { readCreateFeedSourceInput } from "@/lib/feed/request";
 import { getFeedEnv } from "@/lib/feed/runtime";
@@ -58,17 +65,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
 		}
 		return jsonNoStore({ feed }, { status: 201 });
 	} catch (error) {
-		const message = getErrorMessage(error, "Failed to create feed source");
-		if (
-			message.includes("Feed did not provide a title") ||
-			message.includes("Feed request failed")
-		) {
-			return jsonError(400, message);
+		if (!(error instanceof HttpError) || error.status >= 500) {
+			logApiError("feed.sources.create", error, { user: user.email });
 		}
-		if (message.includes("UNIQUE constraint failed") || message.includes("rss_feeds.feed_url")) {
-			return jsonError(409, "Feed source already exists");
-		}
-		logApiError("feed.sources.create", error, { user: user.email });
-		return jsonError(500, message);
+		return errorResponse(error, "Failed to create feed source");
 	}
 };
