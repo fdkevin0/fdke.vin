@@ -1,123 +1,160 @@
 ---
-import FediverseBlock from "@/components/note/FediverseBlock.astro";
 import Note from "@/components/note/Note.astro";
 import NoteInteractions from "@/components/note/NoteInteractions.astro";
-import NotesListing from "@/components/note/NotesListing.astro";
+import Pagination from "@/components/Paginator.astro";
+import CopyButton from "@/components/ui/CopyButton.astro";
 import PageLayout from "@/layouts/Base.astro";
+import { renderNoteMarkdown } from "@/lib/ap/content";
 import {
-	countInteractionsForNote,
-	interactionCountsForNotes,
-	listRepliesForNote,
-} from "@/lib/ap/interactions";
-import { renderNoteMarkdown } from "@/lib/ap/markdown";
-import { getApEnv } from "@/lib/ap/runtime";
-import { countNotes, getNoteById, listNoteAttachments, listNotesPage } from "@/lib/ap/storage";
-import type {
-	Interaction,
-	InteractionCounts,
-	NoteAttachment,
-	Note as NoteType,
-} from "@/lib/ap/types";
+	AP_USERNAME,
+	countNotes,
+	getNoteById,
+	type Interaction,
+	type InteractionCounts,
+	interactionCounts,
+	listNoteAttachments,
+	listNotes,
+	listReplies,
+	type NoteAttachment,
+	type Note as NoteType,
+} from "@/lib/ap/storage";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
+import { siteConfig } from "@/site.config";
 import type { SiteMeta } from "@/types";
 
 export const prerender = false;
 
+const EMPTY_COUNTS: InteractionCounts = { replies: 0, likes: 0, announces: 0 };
 const slugParam = Astro.params.slug;
-const isListing = slugParam === undefined || /^\d+$/.test(slugParam ?? "");
-
-const env = await getApEnv();
+const isListing = slugParam === undefined || /^\d+$/.test(slugParam);
+const env = await requireCloudflareEnv("DATABASE");
 
 type ListingData = {
-	items: { note: NoteType; html: string; counts: InteractionCounts }[];
+	type: "listing";
 	meta: SiteMeta;
+	items: { note: NoteType; html: string; counts: InteractionCounts }[];
 	page: number;
 	totalPages: number;
-	type: "listing";
 };
 type DetailData = {
-	html: string;
+	type: "detail";
 	meta: SiteMeta;
 	note: NoteType;
+	html: string;
 	attachments: NoteAttachment[];
 	replies: Interaction[];
 	counts: InteractionCounts;
-	type: "detail";
+	permalink: string;
+	handle: string;
 };
 
 let page: ListingData | DetailData;
 
 if (isListing) {
-	const MAX_NOTES_PER_PAGE = 10;
+	const PAGE_SIZE = 10;
 	const pageNumber = slugParam ? Number.parseInt(slugParam, 10) : 1;
-	const total = await countNotes(env);
-	const totalPages = Math.max(1, Math.ceil(total / MAX_NOTES_PER_PAGE));
+	const totalPages = Math.max(1, Math.ceil((await countNotes(env)) / PAGE_SIZE));
+	if (pageNumber < 1 || pageNumber > totalPages) return Astro.rewrite("/404");
 
-	if (pageNumber < 1 || pageNumber > totalPages) {
-		return Astro.rewrite("/404");
-	}
-
-	const offset = (pageNumber - 1) * MAX_NOTES_PER_PAGE;
-	const notes = await listNotesPage(env, { limit: MAX_NOTES_PER_PAGE, offset });
-	const counts = await interactionCountsForNotes(
-		env,
-		notes.map((note) => note.id),
-	);
-	const emptyCounts: InteractionCounts = { replies: 0, likes: 0, announces: 0 };
-	const items = await Promise.all(
-		notes.map(async (note) => ({
-			note,
-			html: await renderNoteMarkdown(note.content),
-			counts: counts.get(note.id) ?? emptyCounts,
-		})),
-	);
-	page = {
-		items,
-		meta: { description: "Read my collection of notes", title: "Notes" },
-		page: pageNumber,
-		totalPages,
-		type: "listing",
-	};
-} else {
-	const note = await getNoteById(env, slugParam as string);
-
-	if (!note) {
-		return Astro.rewrite("/404");
-	}
-
-	const [attachments, html, replies, counts] = await Promise.all([
-		listNoteAttachments(env, note.id),
-		renderNoteMarkdown(note.content),
-		listRepliesForNote(env, note.id),
-		countInteractionsForNote(env, note.id),
+	const notes = await listNotes(env, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE });
+	const [counts, htmls] = await Promise.all([
+		interactionCounts(
+			env,
+			notes.map((n) => n.id),
+		),
+		Promise.all(notes.map((n) => renderNoteMarkdown(n.content))),
 	]);
 	page = {
-		html,
+		type: "listing",
+		meta: { description: "Read my collection of notes", title: "Notes" },
+		items: notes.map((note, i) => ({
+			note,
+			html: htmls[i] ?? "",
+			counts: counts.get(note.id) ?? EMPTY_COUNTS,
+		})),
+		page: pageNumber,
+		totalPages,
+	};
+} else {
+	const note = await getNoteById(env, slugParam);
+	if (!note) return Astro.rewrite("/404");
+
+	const [attachments, html, replies, countsMap] = await Promise.all([
+		listNoteAttachments(env, note.id),
+		renderNoteMarkdown(note.content),
+		listReplies(env, note.id),
+		interactionCounts(env, [note.id]),
+	]);
+	page = {
+		type: "detail",
 		meta: {
 			description:
 				note.summary || `Read my note posted on: ${note.publishDate.toLocaleDateString()}`,
 			title: note.title ?? "Note",
 		},
 		note,
+		html,
 		attachments,
 		replies,
-		counts,
-		type: "detail",
+		counts: countsMap.get(note.id) ?? EMPTY_COUNTS,
+		permalink: new URL(`/notes/${note.id}/`, siteConfig.url).toString(),
+		handle: `@${AP_USERNAME}@${new URL(siteConfig.url).host}`,
 	};
 }
-
-const meta = page.meta;
 ---
 
-{
-	page.type === "listing" ? (
-		<PageLayout meta={meta}>
-			<NotesListing items={page.items} page={page.page} totalPages={page.totalPages} />
-		</PageLayout>
-	) : (
-		<PageLayout meta={meta}>
-			<Note as="h1" note={page.note} html={page.html} attachments={page.attachments} />
-			<FediverseBlock note={page.note} />
-			<NoteInteractions counts={page.counts} replies={page.replies} />
-		</PageLayout>
-	)
-}
+<PageLayout meta={page.meta}>
+	{
+		page.type === "listing" ? (
+			<section>
+				<h1 class="title mb-12 flex items-center gap-3">
+					Notes
+					<a class="text-accent" href="/notes/rss.xml" target="_blank">
+						<span class="sr-only">RSS feed</span>
+						<svg
+							aria-hidden="true"
+							class="h-6 w-6"
+							focusable="false"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<path d="M4 11a9 9 0 0 1 9 9" />
+							<path d="M4 4a16 16 0 0 1 16 16" />
+							<circle cx="5" cy="19" r="1" fill="currentColor" />
+						</svg>
+					</a>
+				</h1>
+				{page.items.length > 0 ? (
+					<ul class="mt-6 space-y-8 text-start">
+						{page.items.map((item) => (
+							<li>
+								<Note note={item.note} html={item.html} counts={item.counts} as="h2" isPreview />
+							</li>
+						))}
+					</ul>
+				) : (
+					<p class="text-sm text-zinc-600 dark:text-zinc-300">No notes published yet.</p>
+				)}
+				<Pagination
+					page={page.page}
+					totalPages={page.totalPages}
+					hrefForPage={(n) => (n <= 1 ? "/notes/" : `/notes/${n}/`)}
+				/>
+			</section>
+		) : (
+			<>
+				<Note as="h1" note={page.note} html={page.html} attachments={page.attachments} />
+				<section class="border-global-text/15 text-global-text/75 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm">
+					<h2 class="text-global-text/60 text-xs tracking-[0.2em] uppercase">Fediverse</h2>
+					<CopyButton value={page.permalink} label="Copy link" variant="inline" />
+					<CopyButton value={page.handle} label={page.handle} variant="inline" />
+				</section>
+				<NoteInteractions counts={page.counts} replies={page.replies} />
+			</>
+		)
+	}
+</PageLayout>

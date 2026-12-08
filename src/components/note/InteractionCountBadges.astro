@@ -1,14 +1,7 @@
 ---
-import type { InteractionCounts } from "@/lib/ap/types";
+import type { InteractionCounts } from "@/lib/ap/storage";
 
-/**
- * The reply/like/boost emoji-count spans shared by the Note detail page's
- * Fediverse section (`NoteInteractions.astro`) and the `/notes` listing
- * cards (`Note.astro` preview mode) — each kind renders only when non-zero.
- */
-type Props = {
-	counts: InteractionCounts;
-};
+type Props = { counts: InteractionCounts };
 
 const { counts } = Astro.props;
 ---
