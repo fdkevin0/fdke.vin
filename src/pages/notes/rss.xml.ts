@@ -1,9 +1,6 @@
-import { getApEnv } from "@/lib/ap/runtime";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { buildNotesFeed } from "@/lib/rss";
 
 export const prerender = false;
 
-export const GET = async () => {
-	const env = await getApEnv();
-	return buildNotesFeed(env);
-};
+export const GET = async () => buildNotesFeed(await requireCloudflareEnv("DATABASE"));

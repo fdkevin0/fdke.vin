@@ -1,158 +1,230 @@
 import { exportJwk, generateCryptoKeyPair } from "@fedify/fedify/sig";
 import { describe, expect, it } from "vitest";
-import { createFederation } from "@/lib/ap/federation";
+import {
+	buildNoteActivity,
+	buildNoteObject,
+	createFederation,
+	loadActorKeyPair,
+} from "@/lib/ap/federation";
+import { domainOf, type Note, type NoteAttachment } from "@/lib/ap/storage";
+
+const ORIGIN = "https://fdke.vin";
+const NOTE_ID = "01KM1P8N00SAED8ZJQHD5ZW8D6";
+const NOTE_URL = `${ORIGIN}/notes/${NOTE_ID}/`;
+const AP_HEADERS = { Accept: "application/activity+json" };
+const ADDRESSING = {
+	origin: ORIGIN,
+	actorId: new URL("/actor", ORIGIN),
+	followersUri: new URL("/users/fdkevin/followers", ORIGIN),
+};
+
+const note = (overrides: Partial<Note> = {}): Note => ({
+	id: NOTE_ID,
+	title: null,
+	content: "Hello fediverse.",
+	summary: null,
+	publishDate: new Date("2026-03-19T00:00:00.000Z"),
+	updatedDate: new Date("2026-03-20T12:00:00.000Z"),
+	source: "telegram",
+	...overrides,
+});
+
+const att = (url: string): NoteAttachment => ({
+	id: "a",
+	url,
+	mediaType: "image/jpeg",
+	name: "photo",
+	width: null,
+	height: null,
+});
 
 async function testEnv(): Promise<Env> {
-	const values = new Map<string, string>();
-	const kv = {
-		async get(key: string, type?: string) {
-			const value = values.get(key) ?? null;
-			return type === "json" && value ? JSON.parse(value) : value;
-		},
-		async put(key: string, value: string) {
-			values.set(key, value);
-		},
-		async delete(key: string) {
-			values.delete(key);
-		},
-		async list(options?: { prefix?: string }) {
-			return {
-				keys: [...values.keys()]
-					.filter((key) => key.startsWith(options?.prefix ?? ""))
-					.map((name) => ({ name })),
-				list_complete: true,
-			};
-		},
-	};
+	const kv = new Map<string, string>();
 	const { privateKey } = await generateCryptoKeyPair("RSASSA-PKCS1-v1_5");
-	const sampleNote = {
-		id: "01KM1P8N00SAED8ZJQHD5ZW8D6",
+	const row = {
+		id: NOTE_ID,
 		title: null,
 		content: "Hello fediverse.",
 		summary: null,
-		published_at: "2026-03-19T00:00:00.000Z",
-		updated_at: "2026-03-19T00:00:00.000Z",
-		created_at: "2026-03-19T00:00:00.000Z",
+		publishedAt: "2026-03-19T00:00:00.000Z",
+		updatedAt: "2026-03-19T00:00:00.000Z",
 		source: "telegram",
 	};
-	const database = {
-		prepare(query: string) {
-			const statement = {
-				bind() {
-					return statement;
-				},
-				async first() {
-					if (query.includes("COUNT(*)")) return { total: 1 };
-					return query.includes("FROM ap_notes") ? sampleNote : null;
-				},
-				async all() {
-					return { results: query.includes("FROM ap_notes") ? [sampleNote] : [] };
-				},
-			};
-			return statement;
-		},
-	};
 	return {
-		AP_FEDIFY_KV: kv,
+		AP_FEDIFY_KV: {
+			get: async (k: string, t?: string) => {
+				const v = kv.get(k);
+				return t === "json" && v !== undefined ? JSON.parse(v) : (v ?? null);
+			},
+			put: async (k: string, v: string) => void kv.set(k, v),
+			delete: async (k: string) => void kv.delete(k),
+			list: async (o?: { prefix?: string }) => ({
+				keys: [...kv.keys()].filter((k) => k.startsWith(o?.prefix ?? "")).map((name) => ({ name })),
+				list_complete: true,
+			}),
+		},
 		AP_DELIVERY_QUEUE: { send: async () => undefined, sendBatch: async () => undefined },
 		AP_RSA_PRIVATE_KEY: JSON.stringify(await exportJwk(privateKey)),
-		DATABASE: database,
+		DATABASE: {
+			prepare(sql: string) {
+				const stmt = {
+					bind: () => stmt,
+					first: async () =>
+						sql.includes("COUNT(*)") ? { total: 1 } : sql.includes("ap_notes") ? row : null,
+					all: async () => ({ results: sql.includes("ap_notes") ? [row] : [] }),
+				};
+				return stmt;
+			},
+		},
 	} as unknown as Env;
 }
 
 describe("ActivityPub federation", () => {
-	it("serves WebFinger and the fixed actor through Fedify", async () => {
+	it("serves WebFinger, Actor, Note negotiation, and paginated Outbox", async () => {
 		const env = await testEnv();
-		const federation = await createFederation(env);
-		const webfinger = await federation.fetch(
-			new Request("https://fdke.vin/.well-known/webfinger?resource=acct:fdkevin@fdke.vin"),
+		const fed = await createFederation(env);
+		const wf = await fed.fetch(
+			new Request(`${ORIGIN}/.well-known/webfinger?resource=acct:fdkevin@fdke.vin`),
 			{ contextData: env },
 		);
-		expect(webfinger.status).toBe(200);
-		const descriptor = (await webfinger.json()) as {
-			subject: string;
-			links: { href: string; rel: string }[];
-		};
-		expect(descriptor.subject).toBe("acct:fdkevin@fdke.vin");
-		expect(descriptor.links).toContainEqual(
-			expect.objectContaining({ href: "https://fdke.vin/actor", rel: "self" }),
-		);
+		expect(wf.status).toBe(200);
+		expect(await wf.json()).toMatchObject({
+			subject: "acct:fdkevin@fdke.vin",
+			links: expect.arrayContaining([
+				expect.objectContaining({ href: `${ORIGIN}/actor`, rel: "self" }),
+			]),
+		});
 
-		const actor = await federation.fetch(
-			new Request("https://fdke.vin/actor", {
-				headers: { Accept: "application/activity+json" },
-			}),
-			{ contextData: env },
-		);
+		const actor = await fed.fetch(new Request(`${ORIGIN}/actor`, { headers: AP_HEADERS }), {
+			contextData: env,
+		});
 		expect(actor.status).toBe(200);
 		expect(await actor.json()).toMatchObject({
-			id: "https://fdke.vin/actor",
+			id: `${ORIGIN}/actor`,
 			preferredUsername: "fdkevin",
-			inbox: "https://fdke.vin/users/fdkevin/inbox",
-			outbox: "https://fdke.vin/users/fdkevin/outbox",
-			followers: "https://fdke.vin/users/fdkevin/followers",
-			publicKey: {
-				id: "https://fdke.vin/actor#main-key",
-				owner: "https://fdke.vin/actor",
-			},
+			inbox: `${ORIGIN}/users/fdkevin/inbox`,
+			outbox: `${ORIGIN}/users/fdkevin/outbox`,
+			followers: `${ORIGIN}/users/fdkevin/followers`,
+			publicKey: { id: `${ORIGIN}/actor#main-key`, owner: `${ORIGIN}/actor` },
 		});
-	});
 
-	it("negotiates a Note object and falls through to Astro for HTML", async () => {
-		const env = await testEnv();
-		const federation = await createFederation(env);
-		const url = "https://fdke.vin/notes/01KM1P8N00SAED8ZJQHD5ZW8D6/";
-		const activity = await federation.fetch(
-			new Request(url, { headers: { Accept: "application/activity+json" } }),
-			{ contextData: env },
-		);
-		expect(activity.status).toBe(200);
-		expect(await activity.json()).toMatchObject({
+		const apNote = await fed.fetch(new Request(NOTE_URL, { headers: AP_HEADERS }), {
+			contextData: env,
+		});
+		expect(apNote.status).toBe(200);
+		expect(await apNote.json()).toMatchObject({
 			type: "Note",
-			id: url,
-			attributedTo: "https://fdke.vin/actor",
+			id: NOTE_URL,
+			attributedTo: `${ORIGIN}/actor`,
 		});
 
-		const html = await federation.fetch(new Request(url, { headers: { Accept: "text/html" } }), {
+		const html = await fed.fetch(new Request(NOTE_URL, { headers: { Accept: "text/html" } }), {
 			contextData: env,
 			onNotAcceptable: () => new Response("astro"),
 		});
 		expect(await html.text()).toBe("astro");
-	});
 
-	it("serves a paginated outbox with COUNT(*) totalItems", async () => {
-		const env = await testEnv();
-		const federation = await createFederation(env);
-		const outbox = await federation.fetch(
-			new Request("https://fdke.vin/users/fdkevin/outbox", {
-				headers: { Accept: "application/activity+json" },
-			}),
-			{ contextData: env },
+		const outbox = await fed.fetch(
+			new Request(`${ORIGIN}/users/fdkevin/outbox`, { headers: AP_HEADERS }),
+			{
+				contextData: env,
+			},
 		);
-		expect(outbox.status).toBe(200);
 		expect(await outbox.json()).toMatchObject({
 			type: "OrderedCollection",
 			totalItems: 1,
-			first: "https://fdke.vin/users/fdkevin/outbox?cursor=0",
+			first: `${ORIGIN}/users/fdkevin/outbox?cursor=0`,
 		});
 
-		const page = await federation.fetch(
-			new Request("https://fdke.vin/users/fdkevin/outbox?cursor=0", {
-				headers: { Accept: "application/activity+json" },
-			}),
-			{ contextData: env },
+		const page = await fed.fetch(
+			new Request(`${ORIGIN}/users/fdkevin/outbox?cursor=0`, { headers: AP_HEADERS }),
+			{
+				contextData: env,
+			},
 		);
-		expect(page.status).toBe(200);
 		expect(await page.json()).toMatchObject({
 			type: "OrderedCollectionPage",
 			orderedItems: [
 				expect.objectContaining({
 					type: "Create",
-					object: expect.objectContaining({
-						id: "https://fdke.vin/notes/01KM1P8N00SAED8ZJQHD5ZW8D6/",
-					}),
+					object: expect.objectContaining({ id: NOTE_URL }),
 				}),
 			],
 		});
+	});
+});
+
+describe("buildNoteObject & buildNoteActivity", () => {
+	it("builds Create, Update, and Delete activities with deterministic ids and attachments", async () => {
+		const create = await buildNoteActivity("Create", note({ summary: "TL;DR" }), {
+			...ADDRESSING,
+			htmlContent: "<p>Hello fediverse.</p>",
+			attachments: [att(`${ORIGIN}/media/1.jpg`), att(`${ORIGIN}/media/2.jpg`)],
+		}).toJsonLd();
+		expect(create).toMatchObject({
+			type: "Create",
+			id: `${NOTE_URL}#create`,
+			actor: `${ORIGIN}/actor`,
+			to: "as:Public",
+			cc: `${ORIGIN}/users/fdkevin/followers`,
+			published: "2026-03-19T00:00:00Z",
+			object: {
+				type: "Note",
+				id: NOTE_URL,
+				content: "<p>Hello fediverse.</p>",
+				summary: "TL;DR",
+				source: { content: "Hello fediverse.", mediaType: "text/markdown" },
+				attachment: [
+					expect.objectContaining({ type: "Document", url: `${ORIGIN}/media/1.jpg` }),
+					expect.objectContaining({ type: "Document", url: `${ORIGIN}/media/2.jpg` }),
+				],
+			},
+		});
+
+		expect(
+			await buildNoteActivity("Update", note(), {
+				...ADDRESSING,
+				htmlContent: "<p>edited</p>",
+			}).toJsonLd(),
+		).toMatchObject({ type: "Update", id: `${NOTE_URL}#updates/2026-03-20T12:00:00.000Z` });
+
+		expect(await buildNoteActivity("Delete", NOTE_ID, ADDRESSING).toJsonLd()).toMatchObject({
+			type: "Delete",
+			id: `${NOTE_URL}#delete`,
+			object: { type: "Tombstone", id: NOTE_URL },
+		});
+
+		const plain = (await buildNoteObject(note(), {
+			...ADDRESSING,
+			origin: `${ORIGIN}/`,
+			htmlContent: "<p>hi</p>",
+		}).toJsonLd()) as Record<string, unknown>;
+		expect(plain.id).toBe(NOTE_URL);
+		expect(plain.summary).toBeUndefined();
+		expect(plain.attachment).toBeUndefined();
+	});
+});
+
+describe("loadActorKeyPair & domainOf", () => {
+	it("derives a matching public key and rejects missing/invalid secrets", async () => {
+		const { privateKey: raw } = await generateCryptoKeyPair("RSASSA-PKCS1-v1_5");
+		const { privateKey, publicKey } = await loadActorKeyPair({
+			AP_RSA_PRIVATE_KEY: JSON.stringify(await exportJwk(raw)),
+		} as unknown as Env);
+		const data = new TextEncoder().encode("federation");
+		const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, data);
+		expect(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, sig, data)).toBe(true);
+		await expect(loadActorKeyPair({} as unknown as Env)).rejects.toThrow(/not configured/);
+		await expect(
+			loadActorKeyPair({ AP_RSA_PRIVATE_KEY: "not-json" } as unknown as Env),
+		).rejects.toThrow(/valid JSON/);
+	});
+
+	it("normalizes actor hosts and rejects unparseable input", () => {
+		expect(domainOf("https://Mastodon.Social/users/alice")).toBe("mastodon.social");
+		expect(domainOf("spam.example")).toBe("spam.example");
+		expect(domainOf("https://localhost:8080/actor")).toBe("localhost:8080");
+		expect(domainOf("")).toBeNull();
+		expect(domainOf("   ")).toBeNull();
 	});
 });

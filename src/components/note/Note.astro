@@ -2,67 +2,44 @@
 import type { HTMLTag, Polymorphic } from "astro/types";
 import FormattedDate from "@/components/FormattedDate.astro";
 import InteractionCountBadges from "@/components/note/InteractionCountBadges.astro";
-import type { InteractionCounts, Note, NoteAttachment } from "@/lib/ap/types";
+import type { InteractionCounts, Note, NoteAttachment } from "@/lib/ap/storage";
 
 type Props<Tag extends HTMLTag> = Polymorphic<{ as: Tag }> & {
 	note: Note;
-	/**
-	 * Pre-rendered HTML for the note's `content` (markdown → HTML). The SSR
-	 * pages render the markdown once and pass the HTML here rather than
-	 * having the component depend on a markdown pipeline.
-	 */
 	html: string;
-	/** Media attachments (e.g. channel-post photos) rendered below the content. */
 	attachments?: NoteAttachment[] | undefined;
-	/** Reply/like/boost counts; rendered on preview cards only when non-zero. */
 	counts?: InteractionCounts | undefined;
 	isPreview?: boolean | undefined;
 };
 
+const DATE_OPTIONS = {
+	hour: "2-digit",
+	minute: "2-digit",
+	year: "2-digit",
+	month: "2-digit",
+	day: "2-digit",
+} as const;
+
 const { as: Tag = "div", note, html, attachments = [], counts, isPreview = false } = Astro.props;
-const hasCounts = counts && (counts.replies > 0 || counts.likes > 0 || counts.announces > 0);
+const hasCounts = Boolean(counts && (counts.replies || counts.likes || counts.announces));
 ---
 
 <article
 	class:list={[isPreview && "bg-global-text/5 inline-grid rounded-md px-4 py-3"]}
-	data-pagefind-body={isPreview ? false : true}
+	data-pagefind-body={!isPreview}
 >
 	<Tag class="title" class:list={{ "text-base": isPreview }}>
 		{
 			isPreview ? (
-				note.title ? (
-					<a class="cactus-link" href={`/notes/${note.id}/`}>
-						{note.title}
-					</a>
-				) : (
-					<a class="cactus-link" href={`/notes/${note.id}/`}>
-						<FormattedDate
-							dateTimeOptions={{
-								hour: "2-digit",
-								minute: "2-digit",
-								year: "2-digit",
-								month: "2-digit",
-								day: "2-digit",
-							}}
-							date={note.publishDate}
-						/>
-					</a>
-				)
+				<a class="cactus-link" href={`/notes/${note.id}/`}>
+					{note.title ?? <FormattedDate dateTimeOptions={DATE_OPTIONS} date={note.publishDate} />}
+				</a>
 			) : (
-				<>{note.title}</>
+				note.title
 			)
 		}
 	</Tag>
-	<FormattedDate
-		dateTimeOptions={{
-			hour: "2-digit",
-			minute: "2-digit",
-			year: "2-digit",
-			month: "2-digit",
-			day: "2-digit",
-		}}
-		date={note.publishDate}
-	/>
+	<FormattedDate dateTimeOptions={DATE_OPTIONS} date={note.publishDate} />
 	<div
 		class="prose prose-sm mt-4 max-w-none [&>p:last-of-type]:mb-0"
 		class:list={{ "line-clamp-6": isPreview }}
@@ -71,7 +48,7 @@ const hasCounts = counts && (counts.replies > 0 || counts.likes > 0 || counts.an
 	{
 		!isPreview && attachments.length > 0 && (
 			<div class="mt-4 flex flex-col gap-3">
-				{attachments.map((attachment: NoteAttachment) => (
+				{attachments.map((attachment) => (
 					<img
 						class="max-w-full rounded-md"
 						src={attachment.url}

@@ -78,7 +78,7 @@ The ActivityPub business tables (`ap_notes`, `ap_pending_album_photos`, `ap_note
 node scripts/ap/generate-keypair.mjs | npx wrangler secret put AP_RSA_PRIVATE_KEY
 ```
 
-Generates a 2048-bit RSASSA-PKCS1-v1_5 key as a JWK and stores it. `keys.ts` imports the private key and derives the public key from it, so only this one secret is managed. **Rotating it invalidates every follower's cached key** — remote verification depends on refreshing that cached public key.
+Generates a 2048-bit RSASSA-PKCS1-v1_5 key as a JWK and stores it. `loadActorKeyPair` in [federation.ts](../src/lib/ap/federation.ts) imports the private key and derives the public key from it, so only this one secret is managed. **Rotating it invalidates every follower's cached key** — remote verification depends on refreshing that cached public key.
 
 #### Telegram secrets
 

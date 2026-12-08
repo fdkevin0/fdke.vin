@@ -1,50 +1,41 @@
 ---
 import Layout from "@/layouts/Base.astro";
-import { addBlockedDomain, listBlockedDomains, removeBlockedDomain } from "@/lib/ap/blocklist";
-import { sendNoteActivity } from "@/lib/ap/federation";
-import { countFollowers } from "@/lib/ap/followers";
-import {
-	deleteInteraction,
-	deleteInteractionsForNote,
-	interactionCountsForNotes,
-	listInteractionsForNote,
-	setInteractionHidden,
-} from "@/lib/ap/interactions";
-import { getApEnv } from "@/lib/ap/runtime";
-import { deleteNote, listNotes } from "@/lib/ap/storage";
+import * as ap from "@/lib/ap/storage";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 
 export const prerender = false;
 
-const env = await getApEnv();
+const env = await requireCloudflareEnv("DATABASE");
 
 async function applyAction(form: FormData): Promise<string> {
 	const action = String(form.get("action") ?? "");
 	const id = String(form.get("id") ?? "").trim();
 
 	if (action === "block") {
-		const domain = await addBlockedDomain(env, {
+		const domain = await ap.addBlockedDomain(env, {
 			domain: String(form.get("domain") ?? ""),
 			reason: String(form.get("reason") ?? "").trim() || null,
 		});
 		return domain ? `Blocked ${domain}` : "Invalid domain";
 	}
 	if (action === "unblock") {
-		await removeBlockedDomain(env, String(form.get("domain") ?? ""));
+		await ap.removeBlockedDomain(env, String(form.get("domain") ?? ""));
 		return "Domain unblocked";
 	}
 	if (action === "delete-note" && id) {
-		if (await deleteNote(env, id)) {
-			await deleteInteractionsForNote(env, id);
+		if (await ap.deleteNote(env, id)) {
+			await ap.deleteInteractionsForNote(env, id);
+			const { sendNoteActivity } = await import("@/lib/ap/federation");
 			await sendNoteActivity(env, "Delete", id);
 		}
 		return "Note deleted; tombstone queued";
 	}
 	if ((action === "hide" || action === "show") && id) {
-		await setInteractionHidden(env, id, action === "hide");
+		await ap.setInteractionHidden(env, id, action === "hide");
 		return action === "hide" ? "Reply hidden" : "Reply shown";
 	}
 	if (action === "delete-interaction" && id) {
-		await deleteInteraction(env, id);
+		await ap.deleteInteraction(env, id);
 		return "Reply removed";
 	}
 	return "Updated";
@@ -56,16 +47,19 @@ if (Astro.request.method === "POST") {
 	return Astro.redirect(`${redirectUrl.pathname}${redirectUrl.search}`, 303);
 }
 
-const notes = await listNotes(env);
-const [followerCount, blocklist, counts, interactions] = await Promise.all([
-	countFollowers(env),
-	listBlockedDomains(env),
-	interactionCountsForNotes(
-		env,
-		notes.map((note) => note.id),
-	),
-	Promise.all(notes.map((note) => listInteractionsForNote(env, note.id))),
+const [notes, followerCount, blocklist, counts, allReplies] = await Promise.all([
+	ap.listNotes(env),
+	ap.countFollowers(env),
+	ap.listBlockedDomains(env),
+	ap.interactionCounts(env),
+	ap.listReplies(env),
 ]);
+const repliesByNote = new Map<string, ap.Interaction[]>();
+for (const reply of allReplies) {
+	const list = repliesByNote.get(reply.noteId) ?? [];
+	list.push(reply);
+	repliesByNote.set(reply.noteId, list);
+}
 const message = Astro.url.searchParams.get("message");
 ---
 
@@ -81,9 +75,7 @@ const message = Astro.url.searchParams.get("message");
 				<a href="/dashboard" class="hover:underline">Dashboard</a> / Notes
 			</p>
 			<h1 class="title text-2xl">Dashboard Notes</h1>
-			<p class="text-muted text-sm">
-				{notes.length} notes · {followerCount} followers
-			</p>
+			<p class="text-muted text-sm">{notes.length} notes · {followerCount} followers</p>
 		</div>
 
 		{
@@ -101,9 +93,9 @@ const message = Astro.url.searchParams.get("message");
 			<h2 class="text-accent-2 text-lg font-semibold">Notes</h2>
 			{notes.length === 0 && <p class="text-muted text-sm">No notes yet.</p>}
 			{
-				notes.map((note, index) => {
-					const noteCounts = counts.get(note.id) ?? { replies: 0, likes: 0, announces: 0 };
-					const replies = interactions[index]?.filter((item) => item.kind === "reply") ?? [];
+				notes.map((note) => {
+					const c = counts.get(note.id) ?? { replies: 0, likes: 0, announces: 0 };
+					const replies = repliesByNote.get(note.id) ?? [];
 					return (
 						<details class="border-border rounded border">
 							<summary class="cursor-pointer p-4">
@@ -111,15 +103,17 @@ const message = Astro.url.searchParams.get("message");
 									{note.title ?? (note.content.slice(0, 72) || `Note ${note.id}`)}
 								</a>
 								<span class="text-muted ml-3 text-xs">
-									{note.source} · 💬 {noteCounts.replies} · ❤️ {noteCounts.likes} · 🔁{" "}
-									{noteCounts.announces}
+									{note.source} · 💬 {c.replies} · ❤️ {c.likes} · 🔁 {c.announces}
 								</span>
 							</summary>
 							<div class="border-border space-y-4 border-t p-4">
 								<form method="post">
-									<input type="hidden" name="action" value="delete-note" />
 									<input type="hidden" name="id" value={note.id} />
-									<button class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition">
+									<button
+										name="action"
+										value="delete-note"
+										class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition"
+									>
 										Delete note
 									</button>
 								</form>
@@ -135,29 +129,24 @@ const message = Astro.url.searchParams.get("message");
 											<p class="font-medium">
 												{reply.actorName ?? reply.actorHandle ?? reply.actorId}
 											</p>
-											<div class="prose prose-sm my-2 max-w-none">
-												<Fragment set:html={reply.content ?? ""} />
-											</div>
-											<div class="flex gap-2">
-												<form method="post">
-													<input
-														type="hidden"
-														name="action"
-														value={reply.hidden ? "show" : "hide"}
-													/>
-													<input type="hidden" name="id" value={reply.id} />
-													<button class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition">
-														{reply.hidden ? "Unhide" : "Hide"}
-													</button>
-												</form>
-												<form method="post">
-													<input type="hidden" name="action" value="delete-interaction" />
-													<input type="hidden" name="id" value={reply.id} />
-													<button class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-1 text-xs uppercase transition">
-														Remove
-													</button>
-												</form>
-											</div>
+											<div class="prose prose-sm my-2 max-w-none" set:html={reply.content ?? ""} />
+											<form method="post" class="flex gap-2">
+												<input type="hidden" name="id" value={reply.id} />
+												<button
+													name="action"
+													value={reply.hidden ? "show" : "hide"}
+													class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition"
+												>
+													{reply.hidden ? "Unhide" : "Hide"}
+												</button>
+												<button
+													name="action"
+													value="delete-interaction"
+													class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-1 text-xs uppercase transition"
+												>
+													Remove
+												</button>
+											</form>
 										</div>
 									))}
 								</div>
@@ -171,7 +160,6 @@ const message = Astro.url.searchParams.get("message");
 		<section class="border-border bg-surface space-y-4 rounded border p-4 md:p-5">
 			<h2 class="text-accent-2 text-lg font-semibold">Domain blocklist</h2>
 			<form method="post" class="flex flex-wrap gap-2">
-				<input type="hidden" name="action" value="block" />
 				<input
 					name="domain"
 					required
@@ -184,6 +172,8 @@ const message = Astro.url.searchParams.get("message");
 					class="border-border-strong bg-global-bg flex-1 rounded border px-3 py-2 text-sm"
 				/>
 				<button
+					name="action"
+					value="block"
 					class="border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-sm transition hover:opacity-85"
 				>
 					Block
@@ -196,13 +186,16 @@ const message = Astro.url.searchParams.get("message");
 						method="post"
 						class="border-border flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm"
 					>
-						<input type="hidden" name="action" value="unblock" />
 						<input type="hidden" name="domain" value={entry.domain} />
 						<span>
 							<strong>{entry.domain}</strong>
 							{entry.reason && ` · ${entry.reason}`}
 						</span>
-						<button class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition">
+						<button
+							name="action"
+							value="unblock"
+							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition"
+						>
 							Remove
 						</button>
 					</form>

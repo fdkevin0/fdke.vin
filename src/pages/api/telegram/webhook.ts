@@ -1,35 +1,27 @@
 export const prerender = false;
 
 import type { APIRoute } from "astro";
-import { applyChannelUpdate } from "@/lib/ap/ingest";
-import { getApIngestEnv } from "@/lib/ap/runtime";
-import { parseChannelUpdate, telegramUpdateSchema } from "@/lib/ap/telegram";
+import { applyChannelUpdate, parseChannelUpdate, telegramUpdateSchema } from "@/lib/ap/telegram";
 import { getErrorMessage, jsonError, jsonNoStore, logApiError, readJson } from "@/lib/api/http";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { timingSafeEqual } from "@/lib/crypto";
 
-/** Telegram sets this header to the secret token registered with `setWebhook`. */
 const SECRET_HEADER = "x-telegram-bot-api-secret-token";
 
-/**
- * Telegram channel-post webhook (issue AP-3).
- *
- * Authenticated by two independent checks: the shared webhook secret token
- * (proving the request came from Telegram's `setWebhook` for this bot) and the
- * allowlisted channel/chat id enforced inside `parseChannelUpdate` (proving the
- * post came from the author's own channel). A `channel_post` becomes a new Note
- * and an `edited_channel_post` updates the corresponding Note; every other
- * update is acknowledged and ignored.
- */
 export const POST: APIRoute = async ({ request }) => {
-	let env: Awaited<ReturnType<typeof getApIngestEnv>>;
+	let env: Env;
 	try {
-		env = await getApIngestEnv();
+		env = await requireCloudflareEnv(
+			"DATABASE",
+			"AP_BUCKET",
+			"TELEGRAM_BOT_TOKEN",
+			"AP_DELIVERY_QUEUE",
+		);
 	} catch (error) {
 		logApiError("telegram.webhook", error);
 		return jsonError(500, getErrorMessage(error, "Telegram ingestion is not configured"));
 	}
 
-	// Secret-token gate: reject anything not carrying the registered token.
 	const provided = request.headers.get(SECRET_HEADER);
 	if (
 		!env.TELEGRAM_WEBHOOK_SECRET ||
@@ -49,8 +41,7 @@ export const POST: APIRoute = async ({ request }) => {
 	if (update instanceof Response) return update;
 
 	try {
-		const result = parseChannelUpdate(update, { allowedChatId });
-		const outcome = await applyChannelUpdate(env, result);
+		const outcome = await applyChannelUpdate(env, parseChannelUpdate(update, { allowedChatId }));
 		return jsonNoStore(outcome, { status: 200 });
 	} catch (error) {
 		logApiError("telegram.webhook", error, { update_id: update.update_id });
