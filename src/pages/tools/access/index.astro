@@ -55,8 +55,18 @@ if (claims) {
 	}
 }
 
-const claimsJson = claims ? JSON.stringify(claims, null, 2) : null;
-const identityJson = identity ? JSON.stringify(identity, null, 2) : null;
+const payloadPanels = [
+	claims && {
+		code: JSON.stringify(claims, null, 2) || "{}",
+		summary: "Raw JWT Claims",
+		title: "JWT JSON",
+	},
+	identity && {
+		code: JSON.stringify(identity, null, 2) || "{}",
+		summary: "Full Identity Payload",
+		title: "Identity JSON",
+	},
+].filter((panel): panel is { code: string; summary: string; title: string } => Boolean(panel));
 const acceptLanguage = Astro.request.headers.get("accept-language");
 const preferredLocales = acceptLanguage
 	? new Negotiator({ headers: { "accept-language": acceptLanguage } }).languages()
@@ -176,35 +186,20 @@ const statusRows: { label: string; value: string | null }[] = claims
 						</div>
 					)}
 
-					{claims && (
+					{payloadPanels.map((panel) => (
 						<details class="tool-panel">
-							<summary class="tool-panel-title cursor-pointer">Raw JWT Claims</summary>
+							<summary class="tool-panel-title cursor-pointer">{panel.summary}</summary>
 							<div class="mt-4">
 								<CodePanel
-									title="JWT JSON"
-									code={claimsJson || "{}"}
-									copyValue={claimsJson || "{}"}
+									title={panel.title}
+									code={panel.code}
+									copyValue={panel.code}
 									copyLabel="Copy"
 									lang="json"
 								/>
 							</div>
 						</details>
-					)}
-
-					{identity && (
-						<details class="tool-panel">
-							<summary class="tool-panel-title cursor-pointer">Full Identity Payload</summary>
-							<div class="mt-4">
-								<CodePanel
-									title="Identity JSON"
-									code={identityJson || "{}"}
-									copyValue={identityJson || "{}"}
-									copyLabel="Copy"
-									lang="json"
-								/>
-							</div>
-						</details>
-					)}
+					))}
 
 					<div class="flex flex-wrap gap-3">
 						<a class="tool-button" href={`${teamDomain}/cdn-cgi/access/logout`}>

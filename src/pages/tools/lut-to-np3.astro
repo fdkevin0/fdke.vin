@@ -94,72 +94,66 @@ import PageLayout from "@/layouts/Base.astro";
 </PageLayout>
 
 <script>
-	const root = document.querySelector("[data-lut-to-np3]");
-	if (root instanceof HTMLElement) {
-		const form = root.querySelector("[data-tool-form]");
-		const status = root.querySelector("[data-status]");
+	const root = document.querySelector<HTMLElement>("[data-lut-to-np3]");
+	const form = root?.querySelector<HTMLFormElement>("[data-tool-form]");
+	const status = root?.querySelector<HTMLElement>("[data-status]");
 
-		if (form instanceof HTMLFormElement && status instanceof HTMLElement) {
-			const setStatus = (message: string, isError = false) => {
-				status.textContent = message;
-				status.classList.toggle("tool-status--danger", isError);
+	if (root && form && status) {
+		const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
+		const convertButton = form.querySelector<HTMLButtonElement>("[data-convert]");
+		const grayWeight = form.querySelector<HTMLInputElement>('input[name="grayWeight"]');
+		const grayWeightOutput = root.querySelector<HTMLElement>("[data-gray-weight-output]");
+
+		const setStatus = (message: string, isError = false) => {
+			status.textContent = message;
+			status.classList.toggle("tool-status--danger", isError);
+		};
+
+		// A slider with no readout hides the value it is setting.
+		if (grayWeight && grayWeightOutput) {
+			const syncGrayWeight = () => {
+				grayWeightOutput.textContent = Number(grayWeight.value).toFixed(2);
 			};
-
-			const fileInput = form.querySelector('input[name="file"]');
-			const convertButton = form.querySelector("[data-convert]");
-
-			// A slider with no readout hides the value it is setting.
-			const grayWeight = form.querySelector('input[name="grayWeight"]');
-			const grayWeightOutput = root.querySelector("[data-gray-weight-output]");
-			if (grayWeight instanceof HTMLInputElement && grayWeightOutput instanceof HTMLElement) {
-				const syncGrayWeight = () => {
-					grayWeightOutput.textContent = Number(grayWeight.value).toFixed(2);
-				};
-				syncGrayWeight();
-				grayWeight.addEventListener("input", syncGrayWeight);
-			}
-
-			const setBusy = (busy: boolean) => {
-				if (convertButton instanceof HTMLButtonElement) convertButton.disabled = busy;
-			};
-
-			form.addEventListener("submit", async (event) => {
-				event.preventDefault();
-				const file = fileInput instanceof HTMLInputElement ? fileInput.files?.[0] : null;
-				if (!file) {
-					setStatus("Select a .cube file first.", true);
-					return;
-				}
-				setBusy(true);
-				setStatus("Generating NP3…");
-				try {
-					const response = await fetch("/api/tools/lut-to-np3", {
-						body: new FormData(form),
-						method: "POST",
-					});
-					if (!response.ok) {
-						const payload = (await response.json().catch(() => ({}))) as { error?: string };
-						throw new Error(payload.error || "Conversion failed.");
-					}
-					const blob = await response.blob();
-					const contentDisposition = response.headers.get("Content-Disposition") || "";
-					const match = contentDisposition.match(/filename="([^"]+)"/u);
-					const filename = decodeURIComponent(match?.[1] || "ConvertedLUT.NP3");
-					const url = URL.createObjectURL(blob);
-					const anchor = document.createElement("a");
-					anchor.href = url;
-					anchor.download = filename;
-					document.body.appendChild(anchor);
-					anchor.click();
-					anchor.remove();
-					URL.revokeObjectURL(url);
-					setStatus(`Generated ${filename}.`);
-				} catch (error) {
-					setStatus(error instanceof Error ? error.message : "Conversion failed.", true);
-				} finally {
-					setBusy(false);
-				}
-			});
+			syncGrayWeight();
+			grayWeight.addEventListener("input", syncGrayWeight);
 		}
+
+		form.addEventListener("submit", async (event) => {
+			event.preventDefault();
+			if (!fileInput?.files?.[0]) {
+				setStatus("Select a .cube file first.", true);
+				return;
+			}
+			if (convertButton) convertButton.disabled = true;
+			setStatus("Generating NP3…");
+			try {
+				const response = await fetch("/api/tools/lut-to-np3", {
+					body: new FormData(form),
+					method: "POST",
+				});
+				if (!response.ok) {
+					const payload = (await response.json().catch(() => ({}))) as { error?: string };
+					throw new Error(payload.error || "Conversion failed.");
+				}
+				const match = (response.headers.get("Content-Disposition") || "").match(
+					/filename="([^"]+)"/u,
+				);
+				const filename = decodeURIComponent(match?.[1] || "ConvertedLUT.NP3");
+				const url = URL.createObjectURL(await response.blob());
+				const anchor = Object.assign(document.createElement("a"), {
+					download: filename,
+					href: url,
+				});
+				document.body.appendChild(anchor);
+				anchor.click();
+				anchor.remove();
+				URL.revokeObjectURL(url);
+				setStatus(`Generated ${filename}.`);
+			} catch (error) {
+				setStatus(error instanceof Error ? error.message : "Conversion failed.", true);
+			} finally {
+				if (convertButton) convertButton.disabled = false;
+			}
+		});
 	}
 </script>

@@ -21,6 +21,9 @@ function formatFileSize(bytes: number): string {
 	const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
 	return `${Number((bytes / 1024 ** unit).toFixed(2))} ${units[unit]}`;
 }
+
+const cellClass = "px-4 py-4 align-top text-sm md:px-6";
+const mutedCellClass = `${cellClass} text-[var(--tool-muted)]`;
 ---
 
 <Layout
@@ -77,7 +80,7 @@ function formatFileSize(bytes: number): string {
 								) : (
 									emails.map((email) => (
 										<tr class="border-b border-[var(--tool-line)] last:border-0 hover:bg-[color-mix(in_oklab,var(--color-global-bg)_82%,var(--tool-line))]">
-											<td class="px-4 py-4 align-top text-sm md:px-6">
+											<td class={cellClass}>
 												<a
 													href={`/tools/mail/email/${encodeURIComponent(email.key)}`}
 													class="text-global-text font-medium break-words hover:underline"
@@ -85,26 +88,21 @@ function formatFileSize(bytes: number): string {
 													{email.metadata.name || email.key}
 												</a>
 											</td>
-											<td class="px-4 py-4 align-top text-sm text-[var(--tool-muted)] tabular-nums md:px-6">
-												{formatFileSize(email.size)}
-											</td>
-											<td class="px-4 py-4 align-top text-sm text-[var(--tool-muted)] tabular-nums md:px-6">
-												{email.date === "Unknown"
-													? "Unknown"
-													: new Date(email.date).toLocaleString()}
-											</td>
-											<td class="px-4 py-4 align-top text-sm text-[var(--tool-muted)] md:px-6">
-												{email.metadata.type || "unknown"}
-											</td>
-											<td class="px-4 py-4 align-top text-sm break-words text-[var(--tool-muted)] md:px-6">
-												{email.metadata.from || "Unknown"}
-											</td>
-											<td class="px-4 py-4 align-top text-sm break-words text-[var(--tool-muted)] md:px-6">
-												{email.metadata.to || "Unknown"}
-											</td>
-											<td class="px-4 py-4 align-top text-sm break-words text-[var(--tool-muted)] md:px-6">
-												{email.metadata.subject || "Untitled"}
-											</td>
+											{[
+												[formatFileSize(email.size), "tabular-nums"],
+												[
+													email.date === "Unknown"
+														? "Unknown"
+														: new Date(email.date).toLocaleString(),
+													"tabular-nums",
+												],
+												[email.metadata.type || "unknown", ""],
+												[email.metadata.from || "Unknown", "break-words"],
+												[email.metadata.to || "Unknown", "break-words"],
+												[email.metadata.subject || "Untitled", "break-words"],
+											].map(([value, extra]) => (
+												<td class:list={[mutedCellClass, extra]}>{value}</td>
+											))}
 										</tr>
 									))
 								)}

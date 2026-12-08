@@ -1,5 +1,19 @@
 ---
 import PageLayout from "@/layouts/Base.astro";
+
+const cropOptions = [
+	["1", "Full frame (1.0x)"],
+	["1.5", "APS-C / Super 35 (1.5x)"],
+	["1.6", "APS-C Canon (1.6x)"],
+	["2", "Micro Four Thirds (2.0x)"],
+	["2.7", "1-inch sensor (2.7x)"],
+	["custom", "Custom crop factor"],
+] as const;
+
+const cropSelects = [
+	["source-crop-factor", "Source Sensor", "1.5"],
+	["target-crop-factor", "Target Sensor", "1"],
+] as const;
 ---
 
 <PageLayout
@@ -91,32 +105,20 @@ import PageLayout from "@/layouts/Base.astro";
 					/></label
 				>
 				<div class="grid gap-4 sm:grid-cols-2">
-					<label class="space-y-2"
-						><span class="tool-field-label">Source Sensor</span><select
-							class="tool-select"
-							name="source-crop-factor"
-							><option value="1.5">APS-C / Super 35 (1.5x)</option><option value="1"
-								>Full frame (1.0x)</option
-							><option value="1.6">APS-C Canon (1.6x)</option><option value="2"
-								>Micro Four Thirds (2.0x)</option
-							><option value="2.7">1-inch sensor (2.7x)</option><option value="custom"
-								>Custom crop factor</option
-							></select
-						></label
-					>
-					<label class="space-y-2"
-						><span class="tool-field-label">Target Sensor</span><select
-							class="tool-select"
-							name="target-crop-factor"
-							><option value="1">Full frame (1.0x)</option><option value="1.5"
-								>APS-C / Super 35 (1.5x)</option
-							><option value="1.6">APS-C Canon (1.6x)</option><option value="2"
-								>Micro Four Thirds (2.0x)</option
-							><option value="2.7">1-inch sensor (2.7x)</option><option value="custom"
-								>Custom crop factor</option
-							></select
-						></label
-					>
+					{
+						cropSelects.map(([name, label, defaultValue]) => (
+							<label class="space-y-2">
+								<span class="tool-field-label">{label}</span>
+								<select class="tool-select" name={name}>
+									{cropOptions.map(([value, text]) => (
+										<option value={value} selected={value === defaultValue}>
+											{text}
+										</option>
+									))}
+								</select>
+							</label>
+						))
+					}
 				</div>
 				<label class="space-y-2"
 					><span class="tool-field-label">Custom Crop</span><input
@@ -149,23 +151,23 @@ import PageLayout from "@/layouts/Base.astro";
 		hyperfocalDistance,
 	} from "@/lib/tools/optics";
 
-	const hyperfocal = document.querySelector("[data-hyperfocal]");
-	if (hyperfocal instanceof HTMLElement) {
+	const hyperfocal = document.querySelector<HTMLElement>("[data-hyperfocal]");
+	if (hyperfocal) {
 		const form = hyperfocal.querySelector("form") as HTMLFormElement;
 		const focal = form.elements.namedItem("focal-length") as HTMLInputElement;
 		const aperture = form.elements.namedItem("aperture") as HTMLInputElement;
 		const coc = form.elements.namedItem("coc") as HTMLInputElement;
 		const preset = form.querySelector('[name="sensor-preset"]') as unknown as HTMLSelectElement;
+		const output = hyperfocal.querySelector("[data-output]") as HTMLElement;
+		const summary = hyperfocal.querySelector("[data-summary]") as HTMLElement;
 		const update = () => {
 			const result = hyperfocalDistance(
 				Number(focal.value),
 				Number(aperture.value),
 				Number(coc.value),
 			);
-			(hyperfocal.querySelector("[data-output]") as HTMLElement).textContent = result
-				? formatDistance(result.distanceMm)
-				: "Invalid input";
-			(hyperfocal.querySelector("[data-summary]") as HTMLElement).textContent = result
+			output.textContent = result ? formatDistance(result.distanceMm) : "Invalid input";
+			summary.textContent = result
 				? `Focus at ${formatDistance(result.distanceMm)} for depth of field from roughly ${formatDistance(result.nearLimitMm)} to infinity.`
 				: "Enter positive values.";
 		};
@@ -180,8 +182,8 @@ import PageLayout from "@/layouts/Base.astro";
 		update();
 	}
 
-	const equivalent = document.querySelector("[data-equivalent]");
-	if (equivalent instanceof HTMLElement) {
+	const equivalent = document.querySelector<HTMLElement>("[data-equivalent]");
+	if (equivalent) {
 		const form = equivalent.querySelector("form") as HTMLFormElement;
 		const focal = form.elements.namedItem("equivalent-focal-length") as HTMLInputElement;
 		const source = form.querySelector(
@@ -191,13 +193,14 @@ import PageLayout from "@/layouts/Base.astro";
 			'[name="target-crop-factor"]',
 		) as unknown as HTMLSelectElement;
 		const custom = form.elements.namedItem("custom-crop-factor") as HTMLInputElement;
+		const output = equivalent.querySelector("[data-output]") as HTMLElement;
+		const summary = equivalent.querySelector("[data-summary]") as HTMLElement;
 		const factor = (select: HTMLSelectElement) =>
 			Number(select.value === "custom" ? custom.value : select.value);
 		const update = () => {
 			const result = equivalentFocalLength(Number(focal.value), factor(source), factor(target));
-			(equivalent.querySelector("[data-output]") as HTMLElement).textContent =
-				result == null ? "Invalid input" : formatFocalLength(result);
-			(equivalent.querySelector("[data-summary]") as HTMLElement).textContent =
+			output.textContent = result == null ? "Invalid input" : formatFocalLength(result);
+			summary.textContent =
 				result == null
 					? "Enter positive values."
 					: `${formatFocalLength(Number(focal.value))} becomes ${formatFocalLength(result)} equivalent.`;
