@@ -1,5 +1,7 @@
+import type { APIContext, APIRoute } from "astro";
 import type { z } from "zod";
 import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
+import { getEdgeCache, runInBackground } from "@/lib/cloudflare-runtime";
 
 const NO_STORE_HEADERS = {
 	"Cache-Control": "no-store",
@@ -53,10 +55,7 @@ export function errorResponse(error: unknown, fallback: string, defaultStatus = 
 export function requireAccessUser(
 	user: CloudflareAccessUser | null,
 ): CloudflareAccessUser | Response {
-	if (!user) {
-		return jsonError(401, "Unauthorized");
-	}
-	return user;
+	return user ?? jsonError(401, "Unauthorized");
 }
 
 /** Parse and validate a JSON request body at the HTTP boundary. */
@@ -73,14 +72,13 @@ export async function readJson<T extends z.ZodType>(
 	}
 }
 
-export function text(body: BodyInit | null, init?: ResponseInit): Response {
-	return new Response(body, {
-		...init,
-		headers: {
-			...NO_STORE_HEADERS,
-			...(init?.headers ?? {}),
-		},
-	});
+export function parseHttpUrl(raw: string, baseUrl?: string): string | null {
+	try {
+		const parsed = baseUrl ? new URL(raw, baseUrl) : new URL(raw);
+		return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+	} catch {
+		return null;
+	}
 }
 
 export function getErrorMessage(error: unknown, fallback: string): string {
@@ -92,4 +90,67 @@ export function logApiError(route: string, error: unknown, context?: Record<stri
 		...(context ?? {}),
 		message: getErrorMessage(error, "Unknown error occurred"),
 	});
+}
+
+export function apiRoute(
+	name: string,
+	fallback: string,
+	handler: (ctx: APIContext) => Promise<unknown>,
+	options?: { status?: number },
+): APIRoute {
+	return async (ctx) => {
+		try {
+			const result = await handler(ctx);
+			if (result instanceof Response) return result;
+			return jsonNoStore(result, options?.status ? { status: options.status } : undefined);
+		} catch (error) {
+			if (!(error instanceof HttpError) || error.status >= 500) {
+				logApiError(name, error, ctx.locals.user ? { user: ctx.locals.user.email } : undefined);
+			}
+			return errorResponse(error, fallback);
+		}
+	};
+}
+
+export function authRoute(
+	name: string,
+	fallback: string,
+	handler: (ctx: APIContext, user: CloudflareAccessUser) => Promise<unknown>,
+	options?: { status?: number },
+): APIRoute {
+	return apiRoute(
+		name,
+		fallback,
+		async (ctx) => {
+			const user = requireAccessUser(ctx.locals.user);
+			if (user instanceof Response) return user;
+			return handler(ctx, user);
+		},
+		options,
+	);
+}
+
+export async function withEdgeCache(
+	key: Request | string,
+	produce: () => Promise<Response>,
+	options?: {
+		cache?: Cache | undefined;
+		waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
+	},
+): Promise<Response> {
+	const cache = options && "cache" in options ? options.cache : getEdgeCache();
+	const cacheKey = typeof key === "string" ? new Request(key, { method: "GET" }) : key;
+	const cached = await cache?.match(cacheKey);
+	if (cached) return cached;
+
+	const response = await produce();
+	if (cache && response.ok) {
+		const put = cache.put(cacheKey, response.clone());
+		if (options?.waitUntil) {
+			options.waitUntil(put);
+		} else {
+			await runInBackground(put);
+		}
+	}
+	return response;
 }

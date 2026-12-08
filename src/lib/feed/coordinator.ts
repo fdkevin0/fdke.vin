@@ -1,23 +1,25 @@
-import type { FeedEnv } from "@/lib/feed/runtime";
-import { listActiveFeedSources, sendQueueBatches } from "@/lib/feed/storage";
+import { listFeedSources, sendQueueBatches } from "@/lib/feed/storage";
 import type { FeedRunState } from "@/lib/feed/types";
 import { FEED_COORDINATOR_NAME } from "@/lib/feed/types";
 
 const RUN_STATE_KEY = "feed-run-state";
 const RUN_TIMEOUT_MS = 1000 * 60 * 30;
 
+export function getFeedCoordinator(env: Pick<Env, "FEED_COORDINATOR">) {
+	return env.FEED_COORDINATOR.get(env.FEED_COORDINATOR.idFromName(FEED_COORDINATOR_NAME));
+}
+
 export async function triggerFeedRun(
-	env: FeedEnv,
+	env: Pick<Env, "FEED_COORDINATOR">,
 	trigger: FeedRunState["trigger"],
 	triggeredByEmail: string | null,
 ): Promise<FeedRunState> {
-	const stub = env.FEED_COORDINATOR.get(env.FEED_COORDINATOR.idFromName(FEED_COORDINATOR_NAME));
-	return stub.startRun({ trigger, triggeredByEmail });
+	return getFeedCoordinator(env).startRun({ trigger, triggeredByEmail });
 }
 
 export async function startRun(
 	state: DurableObjectState,
-	env: FeedEnv,
+	env: Env,
 	options: { trigger: FeedRunState["trigger"]; triggeredByEmail: string | null },
 ): Promise<FeedRunState> {
 	const existing = await state.storage.get<FeedRunState>(RUN_STATE_KEY);
@@ -25,9 +27,8 @@ export async function startRun(
 		return existing;
 	}
 
-	const feeds = await listActiveFeedSources(env);
+	const feeds = await listFeedSources(env, { activeOnly: true });
 	const runId = crypto.randomUUID();
-
 	const nextState: FeedRunState = {
 		runId,
 		total: feeds.length,
@@ -83,11 +84,7 @@ export async function completeRunFeed(
 }
 
 export async function recoverTimedOutRun(state: DurableObjectState): Promise<void> {
-	const runState = await state.storage.get<FeedRunState>(RUN_STATE_KEY);
-	if (!runState) {
-		return;
-	}
-
+	if (!(await state.storage.get<FeedRunState>(RUN_STATE_KEY))) return;
 	await state.storage.delete(RUN_STATE_KEY);
 	await state.storage.deleteAlarm();
 }

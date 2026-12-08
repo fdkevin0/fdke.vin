@@ -1,67 +1,38 @@
 export const prerender = false;
 
-import type { APIRoute } from "astro";
-import {
-	getErrorMessage,
-	jsonError,
-	jsonNoStore,
-	logApiError,
-	requireAccessUser,
-} from "@/lib/api/http";
+import { authRoute, HttpError } from "@/lib/api/http";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { readFeedSourceInput } from "@/lib/feed/request";
-import { getFeedEnv } from "@/lib/feed/runtime";
 import { deleteFeedSource, updateFeedSource } from "@/lib/feed/storage";
 
-export const PATCH: APIRoute = async ({ params, request, locals }) => {
-	const user = requireAccessUser(locals.user);
-	if (user instanceof Response) {
-		return user;
-	}
+export const PATCH = authRoute(
+	"feed.sources.update",
+	"Failed to update feed source",
+	async ({ params, request }, user) => {
+		const id = params.id;
+		if (!id) throw new HttpError(400, "Feed id is required");
 
-	const id = params.id;
-	if (!id) {
-		return jsonError(400, "Feed id is required");
-	}
-
-	try {
 		const input = await readFeedSourceInput(request);
-		if (input instanceof Response) {
-			return input;
-		}
+		if (input instanceof Response) return input;
 
-		const env = await getFeedEnv();
+		const env = await requireCloudflareEnv("DATABASE");
 		const feed = await updateFeedSource(env, id, input, user);
-		if (!feed) {
-			return jsonError(404, "Feed source not found");
+		if (!feed) throw new HttpError(404, "Feed source not found");
+		return { feed };
+	},
+);
+
+export const DELETE = authRoute(
+	"feed.sources.delete",
+	"Failed to delete feed source",
+	async ({ params }) => {
+		const id = params.id;
+		if (!id) throw new HttpError(400, "Feed id is required");
+
+		const env = await requireCloudflareEnv("DATABASE");
+		if (!(await deleteFeedSource(env, id))) {
+			throw new HttpError(404, "Feed source not found");
 		}
-
-		return jsonNoStore({ feed });
-	} catch (error) {
-		logApiError("feed.sources.update", error, { user: user.email, id });
-		return jsonError(500, getErrorMessage(error, "Failed to update feed source"));
-	}
-};
-
-export const DELETE: APIRoute = async ({ params, locals }) => {
-	const user = requireAccessUser(locals.user);
-	if (user instanceof Response) {
-		return user;
-	}
-
-	const id = params.id;
-	if (!id) {
-		return jsonError(400, "Feed id is required");
-	}
-
-	try {
-		const env = await getFeedEnv();
-		const deleted = await deleteFeedSource(env, id);
-		if (!deleted) {
-			return jsonError(404, "Feed source not found");
-		}
-		return jsonNoStore({ ok: true });
-	} catch (error) {
-		logApiError("feed.sources.delete", error, { user: user.email, id });
-		return jsonError(500, getErrorMessage(error, "Failed to delete feed source"));
-	}
-};
+		return { ok: true };
+	},
+);

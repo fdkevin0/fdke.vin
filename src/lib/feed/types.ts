@@ -63,23 +63,3 @@ export interface ParsedFeedEntry {
 	author: string | null;
 	summary: string | null;
 }
-
-export interface FeedSourceInput {
-	title: string;
-	feedUrl: string;
-	siteUrl: string | null;
-	isActive: boolean;
-	aiTranslationEnabled: boolean;
-}
-
-export interface FeedSourceCreateInput {
-	feedUrl: string;
-	isActive: boolean;
-	aiTranslationEnabled: boolean;
-}
-
-export interface AiTranslationResult {
-	language: string | null;
-	titleEn: string;
-	summaryEn: string;
-}

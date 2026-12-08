@@ -1,85 +1,57 @@
 import { getErrorMessage, HttpError } from "@/lib/api/http";
 import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 import { sha256Hex } from "@/lib/crypto";
-import type { FeedEnv } from "@/lib/feed/runtime";
-import type {
-	FeedAiMessage,
-	FeedReadingItem,
-	FeedSource,
-	FeedSourceInput,
-	ParsedFeedEntry,
-} from "@/lib/feed/types";
+import type { FeedSourceInput } from "@/lib/feed/request";
+import type { FeedReadingItem, FeedSource, ParsedFeedEntry } from "@/lib/feed/types";
 
-const FEED_SOURCE_COLUMNS =
+const FEED_SOURCE_INSERT_COLUMNS =
 	"id, title, feed_url, site_url, is_active, ai_translation_enabled, last_fetched_at, last_error, created_at, updated_at, created_by_email, updated_by_email";
 
+const FEED_SOURCE_SELECT = `id, title, feed_url AS feedUrl, site_url AS siteUrl,
+	is_active AS isActive, ai_translation_enabled AS aiTranslationEnabled,
+	last_fetched_at AS lastFetchedAt, last_error AS lastError,
+	created_at AS createdAt, updated_at AS updatedAt,
+	created_by_email AS createdByEmail, updated_by_email AS updatedByEmail`;
+
 const QUEUE_BATCH_SIZE = 100;
-const VISIBILITY_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const VISIBILITY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-interface FeedSourceRow {
-	id: string;
-	title: string;
-	feed_url: string;
-	site_url: string | null;
-	is_active: number;
-	ai_translation_enabled: number;
-	last_fetched_at: string | null;
-	last_error: string | null;
-	created_at: string;
-	updated_at: string;
-	created_by_email: string;
-	updated_by_email: string;
+type RawFeedSource = Omit<FeedSource, "isActive" | "aiTranslationEnabled"> & {
+	isActive: number | boolean;
+	aiTranslationEnabled: number | boolean;
+};
+
+function toFeedSource(row: RawFeedSource): FeedSource {
+	return {
+		...row,
+		isActive: Boolean(row.isActive),
+		aiTranslationEnabled: Boolean(row.aiTranslationEnabled),
+	};
 }
 
-interface FeedReadingRow {
-	item_id: string;
-	feed_id: string;
-	feed_title: string;
-	title: string;
-	title_en: string | null;
-	url: string;
-	published_at: string | null;
-	visible_until: string | null;
-	click_count: number;
-	source_language: string | null;
-	summary_en: string | null;
-	summary: string | null;
-}
-
-export async function listFeedSources(env: Pick<FeedEnv, "DATABASE">): Promise<FeedSource[]> {
+export async function listFeedSources(
+	env: Pick<Env, "DATABASE">,
+	options?: { activeOnly?: boolean },
+): Promise<FeedSource[]> {
+	const where = options?.activeOnly ? "WHERE is_active = 1" : "";
 	const result = await env.DATABASE.prepare(
-		`SELECT ${FEED_SOURCE_COLUMNS}
-		 FROM rss_feeds
-		 ORDER BY updated_at DESC`,
-	).all<FeedSourceRow>();
-
-	return (result.results ?? []).map(mapFeedSourceRow);
-}
-
-export async function listActiveFeedSources(env: Pick<FeedEnv, "DATABASE">): Promise<FeedSource[]> {
-	const result = await env.DATABASE.prepare(
-		`SELECT ${FEED_SOURCE_COLUMNS}
-		 FROM rss_feeds
-		 WHERE is_active = 1
-		 ORDER BY updated_at DESC`,
-	).all<FeedSourceRow>();
-
-	return (result.results ?? []).map(mapFeedSourceRow);
+		`SELECT ${FEED_SOURCE_SELECT} FROM rss_feeds ${where} ORDER BY updated_at DESC`,
+	).all<RawFeedSource>();
+	return (result.results ?? []).map(toFeedSource);
 }
 
 export async function createFeedSource(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	input: FeedSourceInput,
 	user: CloudflareAccessUser,
 ): Promise<FeedSource> {
 	const now = new Date().toISOString();
 	const id = crypto.randomUUID();
-
 	try {
-		await env.DATABASE.prepare(
-			`INSERT INTO rss_feeds (
-			 ${FEED_SOURCE_COLUMNS}
-			) VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+		const row = await env.DATABASE.prepare(
+			`INSERT INTO rss_feeds (${FEED_SOURCE_INSERT_COLUMNS})
+			 VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)
+			 RETURNING ${FEED_SOURCE_SELECT}`,
 		)
 			.bind(
 				id,
@@ -93,7 +65,9 @@ export async function createFeedSource(
 				user.email,
 				user.email,
 			)
-			.run();
+			.first<RawFeedSource>();
+		if (!row) throw new Error("Failed to create feed source");
+		return toFeedSource(row);
 	} catch (error) {
 		const message = getErrorMessage(error, "");
 		if (message.includes("UNIQUE constraint failed") || message.includes("rss_feeds.feed_url")) {
@@ -101,31 +75,19 @@ export async function createFeedSource(
 		}
 		throw error;
 	}
-
-	return {
-		id,
-		...input,
-		lastFetchedAt: null,
-		lastError: null,
-		createdAt: now,
-		updatedAt: now,
-		createdByEmail: user.email,
-		updatedByEmail: user.email,
-	};
 }
 
 export async function updateFeedSource(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	id: string,
 	input: FeedSourceInput,
 	user: CloudflareAccessUser,
 ): Promise<FeedSource | null> {
-	const now = new Date().toISOString();
 	const row = await env.DATABASE.prepare(
 		`UPDATE rss_feeds
 		 SET title = ?, feed_url = ?, site_url = ?, is_active = ?, ai_translation_enabled = ?, updated_at = ?, updated_by_email = ?
 		 WHERE id = ?
-		 RETURNING ${FEED_SOURCE_COLUMNS}`,
+		 RETURNING ${FEED_SOURCE_SELECT}`,
 	)
 		.bind(
 			input.title,
@@ -133,114 +95,66 @@ export async function updateFeedSource(
 			input.siteUrl,
 			input.isActive ? 1 : 0,
 			input.aiTranslationEnabled ? 1 : 0,
-			now,
+			new Date().toISOString(),
 			user.email,
 			id,
 		)
-		.first<FeedSourceRow>();
-
-	return row ? mapFeedSourceRow(row) : null;
+		.first<RawFeedSource>();
+	return row ? toFeedSource(row) : null;
 }
 
-export async function deleteFeedSource(
-	env: Pick<FeedEnv, "DATABASE">,
-	id: string,
-): Promise<boolean> {
+export async function deleteFeedSource(env: Pick<Env, "DATABASE">, id: string): Promise<boolean> {
 	const result = await env.DATABASE.prepare("DELETE FROM rss_feeds WHERE id = ?").bind(id).run();
 	return (result.meta.changes ?? 0) > 0;
 }
 
-export async function getFeedSourceById(
-	env: Pick<FeedEnv, "DATABASE">,
-	id: string,
-): Promise<FeedSource | null> {
+export async function countFailedFeedItemsForAiRetry(env: Pick<Env, "DATABASE">): Promise<number> {
 	const row = await env.DATABASE.prepare(
-		`SELECT ${FEED_SOURCE_COLUMNS}
-		 FROM rss_feeds WHERE id = ?`,
-	)
-		.bind(id)
-		.first<FeedSourceRow>();
-
-	return row ? mapFeedSourceRow(row) : null;
-}
-
-export async function countFailedFeedItemsForAiRetry(
-	env: Pick<FeedEnv, "DATABASE">,
-): Promise<number> {
-	const row = await env.DATABASE.prepare(
-		`SELECT COUNT(*) AS total
-		 FROM rss_feed_items
+		`SELECT COUNT(*) AS total FROM rss_feed_items
 		 WHERE ai_status = 'failed' AND summary IS NOT NULL AND TRIM(summary) != ''`,
 	).first<{ total: number }>();
-
 	return Number(row?.total ?? 0);
 }
 
 export async function retryFailedFeedItemsAi(
-	env: Pick<FeedEnv, "DATABASE" | "RSS_AI_QUEUE">,
+	env: Pick<Env, "DATABASE" | "RSS_AI_QUEUE">,
 ): Promise<number> {
-	const now = new Date().toISOString();
 	const result = await env.DATABASE.prepare(
-		`UPDATE rss_feed_items
-		 SET ai_status = 'pending', updated_at = ?
+		`UPDATE rss_feed_items SET ai_status = 'pending', updated_at = ?
 		 WHERE ai_status = 'failed' AND summary IS NOT NULL AND TRIM(summary) != ''
 		 RETURNING id`,
 	)
-		.bind(now)
+		.bind(new Date().toISOString())
 		.all<{ id: string }>();
 
 	const items = result.results ?? [];
-	if (items.length === 0) {
-		return 0;
-	}
-
-	await queueAiMessages(
-		env,
-		items.map((item) => ({
-			itemId: item.id,
-		})),
+	await sendQueueBatches(
+		env.RSS_AI_QUEUE,
+		items.map((item) => ({ itemId: item.id })),
 	);
-
 	return items.length;
 }
 
-export async function listVisibleFeedItems(
-	env: Pick<FeedEnv, "DATABASE">,
-): Promise<FeedReadingItem[]> {
+export async function listVisibleFeedItems(env: Pick<Env, "DATABASE">): Promise<FeedReadingItem[]> {
 	const nowMs = Date.now();
-	const nowIso = new Date(nowMs).toISOString();
-	const fallbackCutoffIso = new Date(nowMs - VISIBILITY_WINDOW_MS).toISOString();
-
 	const result = await env.DATABASE.prepare(
-		`SELECT items.id AS item_id, items.feed_id, feeds.title AS feed_title, items.title, items.title_en, items.url, items.published_at,
-		 items.visible_until, items.click_count, items.source_language, items.summary_en, items.summary
+		`SELECT items.id AS itemId, items.feed_id AS feedId, feeds.title AS feedTitle,
+		 items.title, items.title_en AS titleEn, items.url, items.published_at AS publishedAt,
+		 items.visible_until AS visibleUntil, COALESCE(items.click_count, 0) AS clickCount,
+		 items.source_language AS sourceLanguage, items.summary_en AS summaryEn, items.summary
 		 FROM rss_feed_items AS items
 		 JOIN rss_feeds AS feeds ON feeds.id = items.feed_id
 		 WHERE items.visible_until > ?1
 		    OR (items.visible_until IS NULL AND items.created_at > ?2)
 		 ORDER BY COALESCE(items.published_at, items.created_at) DESC`,
 	)
-		.bind(nowIso, fallbackCutoffIso)
-		.all<FeedReadingRow>();
-
-	return (result.results ?? []).map((row) => ({
-		itemId: row.item_id,
-		feedId: row.feed_id,
-		feedTitle: row.feed_title,
-		title: row.title,
-		titleEn: row.title_en,
-		url: row.url,
-		publishedAt: row.published_at,
-		visibleUntil: row.visible_until,
-		clickCount: Number(row.click_count ?? 0),
-		sourceLanguage: row.source_language,
-		summaryEn: row.summary_en,
-		summary: row.summary,
-	}));
+		.bind(new Date(nowMs).toISOString(), new Date(nowMs - VISIBILITY_WINDOW_MS).toISOString())
+		.all<FeedReadingItem>();
+	return result.results ?? [];
 }
 
 export async function extendFeedItemVisibility(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	itemId: string,
 	visibleUntil: string,
 ): Promise<number | null> {
@@ -248,35 +162,28 @@ export async function extendFeedItemVisibility(
 		`UPDATE rss_feed_items
 		 SET visible_until = ?, click_count = COALESCE(click_count, 0) + 1, updated_at = ?
 		 WHERE id = ?
-		 RETURNING click_count`,
+		 RETURNING click_count AS clickCount`,
 	)
 		.bind(visibleUntil, new Date().toISOString(), itemId)
-		.first<{ click_count: number }>();
-
-	return row ? Number(row.click_count ?? 0) : null;
+		.first<{ clickCount: number }>();
+	return row ? Number(row.clickCount ?? 0) : null;
 }
 
-export async function recordFeedFetchSuccess(
-	env: Pick<FeedEnv, "DATABASE">,
+export async function recordFeedFetchResult(
+	env: Pick<Env, "DATABASE">,
 	feedId: string,
+	error?: string,
 ): Promise<void> {
 	const now = new Date().toISOString();
-	await env.DATABASE.prepare(
-		"UPDATE rss_feeds SET last_fetched_at = ?, last_error = NULL, updated_at = ? WHERE id = ?",
-	)
-		.bind(now, now, feedId)
-		.run();
-}
-
-export async function recordFeedFetchFailure(
-	env: Pick<FeedEnv, "DATABASE">,
-	feedId: string,
-	error: string,
-): Promise<void> {
-	const now = new Date().toISOString();
-	await env.DATABASE.prepare("UPDATE rss_feeds SET last_error = ?, updated_at = ? WHERE id = ?")
-		.bind(error.slice(0, 500), now, feedId)
-		.run();
+	const stmt =
+		error === undefined
+			? env.DATABASE.prepare(
+					"UPDATE rss_feeds SET last_fetched_at = ?, last_error = NULL, updated_at = ? WHERE id = ?",
+				).bind(now, now, feedId)
+			: env.DATABASE.prepare(
+					"UPDATE rss_feeds SET last_error = ?, updated_at = ? WHERE id = ?",
+				).bind(error.slice(0, 500), now, feedId);
+	await stmt.run();
 }
 
 const UPSERT_FEED_ENTRY_SQL = `INSERT INTO rss_feed_items (
@@ -324,21 +231,18 @@ const UPSERT_FEED_ENTRY_SQL = `INSERT INTO rss_feed_items (
 	 RETURNING id, ai_status`;
 
 export async function upsertFeedEntries(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	options: {
 		feedId: string;
 		aiTranslationEnabled: boolean;
 		entries: ParsedFeedEntry[];
 	},
 ): Promise<{ itemId: string; shouldQueueAi: boolean }[]> {
-	if (options.entries.length === 0) {
-		return [];
-	}
+	if (options.entries.length === 0) return [];
 
 	const nowMs = Date.now();
 	const now = new Date(nowMs).toISOString();
 	const visibleUntil = new Date(nowMs + VISIBILITY_WINDOW_MS).toISOString();
-
 	const hashes = await Promise.all(
 		options.entries.map((entry) => sha256Hex(`${options.feedId}:${entry.id}`)),
 	);
@@ -346,25 +250,20 @@ export async function upsertFeedEntries(
 	const statements = options.entries.map((entry, index) => {
 		const guidHash = hashes[index] as string;
 		const summary = entry.summary?.trim() || null;
-		const hasSummary = Boolean(summary);
-		const titleEn = options.aiTranslationEnabled ? null : entry.title;
-		const sourceLanguage = options.aiTranslationEnabled ? null : "en";
-		const summaryEn = options.aiTranslationEnabled ? null : summary;
-		const aiStatus = hasSummary && options.aiTranslationEnabled ? "pending" : "skipped";
-
+		const translate = options.aiTranslationEnabled;
 		return env.DATABASE.prepare(UPSERT_FEED_ENTRY_SQL).bind(
 			guidHash,
 			options.feedId,
 			guidHash,
 			entry.title,
-			titleEn,
+			translate ? null : entry.title,
 			entry.url,
 			entry.author,
 			entry.publishedAt,
-			sourceLanguage,
+			translate ? null : "en",
 			summary,
-			summaryEn,
-			aiStatus,
+			translate ? null : summary,
+			summary && translate ? "pending" : "skipped",
 			visibleUntil,
 			0,
 			now,
@@ -383,51 +282,28 @@ export async function upsertFeedEntries(
 }
 
 export async function getFeedItemForAi(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	itemId: string,
 ): Promise<{ itemId: string; title: string; url: string; summary: string | null } | null> {
-	const row = await env.DATABASE.prepare(
-		`SELECT id, title, url, summary
-		 FROM rss_feed_items
-		 WHERE id = ?`,
+	return env.DATABASE.prepare(
+		"SELECT id AS itemId, title, url, summary FROM rss_feed_items WHERE id = ?",
 	)
 		.bind(itemId)
-		.first<{ id: string; title: string; url: string; summary: string | null }>();
-
-	return row
-		? {
-				itemId: row.id,
-				title: row.title,
-				url: row.url,
-				summary: row.summary,
-			}
-		: null;
+		.first();
 }
 
-export async function markFeedItemAiProcessing(
-	env: Pick<FeedEnv, "DATABASE">,
+export async function setFeedItemAiStatus(
+	env: Pick<Env, "DATABASE">,
 	itemId: string,
+	status: "processing" | "failed",
 ): Promise<void> {
-	await env.DATABASE.prepare(
-		"UPDATE rss_feed_items SET ai_status = 'processing', updated_at = ? WHERE id = ?",
-	)
-		.bind(new Date().toISOString(), itemId)
-		.run();
-}
-
-export async function markFeedItemAiFailed(
-	env: Pick<FeedEnv, "DATABASE">,
-	itemId: string,
-): Promise<void> {
-	await env.DATABASE.prepare(
-		"UPDATE rss_feed_items SET ai_status = 'failed', updated_at = ? WHERE id = ?",
-	)
-		.bind(new Date().toISOString(), itemId)
+	await env.DATABASE.prepare("UPDATE rss_feed_items SET ai_status = ?, updated_at = ? WHERE id = ?")
+		.bind(status, new Date().toISOString(), itemId)
 		.run();
 }
 
 export async function recordFeedItemAiResult(
-	env: Pick<FeedEnv, "DATABASE">,
+	env: Pick<Env, "DATABASE">,
 	options: {
 		itemId: string;
 		sourceLanguage: string | null;
@@ -435,13 +311,18 @@ export async function recordFeedItemAiResult(
 		summaryEn: string;
 	},
 ): Promise<void> {
-	const now = new Date().toISOString();
 	await env.DATABASE.prepare(
 		`UPDATE rss_feed_items
 		 SET source_language = ?, title_en = ?, summary_en = ?, ai_status = 'complete', updated_at = ?
 		 WHERE id = ?`,
 	)
-		.bind(options.sourceLanguage, options.titleEn, options.summaryEn, now, options.itemId)
+		.bind(
+			options.sourceLanguage,
+			options.titleEn,
+			options.summaryEn,
+			new Date().toISOString(),
+			options.itemId,
+		)
 		.run();
 }
 
@@ -451,31 +332,4 @@ export async function sendQueueBatches<T>(queue: Queue<T>, messages: T[]): Promi
 		const batch = messages.slice(index, index + QUEUE_BATCH_SIZE);
 		await queue.sendBatch(batch.map((body) => ({ body })));
 	}
-}
-
-export async function queueAiMessages(
-	env: Pick<FeedEnv, "RSS_AI_QUEUE">,
-	messages: FeedAiMessage[],
-): Promise<void> {
-	if (messages.length === 0) {
-		return;
-	}
-	await sendQueueBatches(env.RSS_AI_QUEUE, messages);
-}
-
-function mapFeedSourceRow(row: FeedSourceRow): FeedSource {
-	return {
-		id: row.id,
-		title: row.title,
-		feedUrl: row.feed_url,
-		siteUrl: row.site_url,
-		isActive: Boolean(row.is_active),
-		aiTranslationEnabled: Boolean(row.ai_translation_enabled),
-		lastFetchedAt: row.last_fetched_at,
-		lastError: row.last_error,
-		createdAt: row.created_at,
-		updatedAt: row.updated_at,
-		createdByEmail: row.created_by_email,
-		updatedByEmail: row.updated_by_email,
-	};
 }

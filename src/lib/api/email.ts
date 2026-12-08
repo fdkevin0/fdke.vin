@@ -17,6 +17,10 @@ export interface EmailSummary {
 	metadata: EmailMetadata;
 }
 
+async function getEmailBucket(): Promise<R2Bucket> {
+	return (await requireCloudflareEnv("EMAIL_BUCKET")).EMAIL_BUCKET;
+}
+
 export async function listEmails(): Promise<EmailSummary[]> {
 	const bucket = await getEmailBucket();
 	const objects: R2Object[] = [];
@@ -30,15 +34,11 @@ export async function listEmails(): Promise<EmailSummary[]> {
 
 	return objects.map((object) => {
 		const metadata = object.customMetadata as unknown as EmailMetadata | undefined;
-		const keyParts = object.key.split("/")[1]?.split(".");
-		const dateStr = metadata?.date || "";
-		const parsedDate = new Date(dateStr);
-		const isValidDate = !Number.isNaN(parsedDate.getTime());
-
+		const parsedDate = new Date(metadata?.date || "");
 		return {
-			key: keyParts?.[0] || object.key,
+			key: object.key.split("/")[1]?.split(".")[0] || object.key,
 			size: object.size,
-			date: isValidDate ? parsedDate.toISOString() : "Unknown",
+			date: Number.isNaN(parsedDate.getTime()) ? "Unknown" : parsedDate.toISOString(),
 			metadata: metadata || {
 				name: object.key,
 				contentType: "application/octet-stream",
@@ -53,15 +53,6 @@ export async function listEmails(): Promise<EmailSummary[]> {
 }
 
 export async function getEmailContent(key: string): Promise<string | null> {
-	const bucket = await getEmailBucket();
-	const object = await bucket.get(`emails/${key}.eml`);
-	if (!object) {
-		return null;
-	}
-
-	return object.text();
-}
-
-async function getEmailBucket(): Promise<R2Bucket> {
-	return (await requireCloudflareEnv("EMAIL_BUCKET")).EMAIL_BUCKET;
+	const object = await (await getEmailBucket()).get(`emails/${key}.eml`);
+	return object ? object.text() : null;
 }

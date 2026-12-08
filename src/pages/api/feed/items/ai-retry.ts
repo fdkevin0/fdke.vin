@@ -1,44 +1,24 @@
 export const prerender = false;
 
-import type { APIRoute } from "astro";
-import {
-	getErrorMessage,
-	jsonError,
-	jsonNoStore,
-	logApiError,
-	requireAccessUser,
-} from "@/lib/api/http";
-import { getFeedEnv } from "@/lib/feed/runtime";
+import { authRoute } from "@/lib/api/http";
+import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { countFailedFeedItemsForAiRetry, retryFailedFeedItemsAi } from "@/lib/feed/storage";
 
-export const GET: APIRoute = async ({ locals }) => {
-	const user = requireAccessUser(locals.user);
-	if (user instanceof Response) {
-		return user;
-	}
+export const GET = authRoute(
+	"feed.items.ai-retry.count",
+	"Failed to load AI retry status",
+	async () => {
+		const env = await requireCloudflareEnv("DATABASE");
+		return { failedCount: await countFailedFeedItemsForAiRetry(env) };
+	},
+);
 
-	try {
-		const env = await getFeedEnv();
-		const failedCount = await countFailedFeedItemsForAiRetry(env);
-		return jsonNoStore({ failedCount });
-	} catch (error) {
-		logApiError("feed.items.ai-retry.count", error, { user: user.email });
-		return jsonError(500, getErrorMessage(error, "Failed to load AI retry status"));
-	}
-};
-
-export const POST: APIRoute = async ({ locals }) => {
-	const user = requireAccessUser(locals.user);
-	if (user instanceof Response) {
-		return user;
-	}
-
-	try {
-		const env = await getFeedEnv();
-		const retriedCount = await retryFailedFeedItemsAi(env);
-		return jsonNoStore({ retriedCount }, { status: 202 });
-	} catch (error) {
-		logApiError("feed.items.ai-retry.enqueue", error, { user: user.email });
-		return jsonError(500, getErrorMessage(error, "Failed to retry AI items"));
-	}
-};
+export const POST = authRoute(
+	"feed.items.ai-retry.enqueue",
+	"Failed to retry AI items",
+	async () => {
+		const env = await requireCloudflareEnv("DATABASE", "RSS_AI_QUEUE");
+		return { retriedCount: await retryFailedFeedItemsAi(env) };
+	},
+	{ status: 202 },
+);

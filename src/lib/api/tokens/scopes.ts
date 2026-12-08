@@ -11,9 +11,5 @@ export function isApiScope(value: string): value is ApiScope {
 }
 
 export function hasRequiredScope(grantedScopes: string[], requiredScope: string): boolean {
-	if (grantedScopes.includes("api.*")) {
-		return true;
-	}
-
-	return grantedScopes.includes(requiredScope);
+	return grantedScopes.includes("api.*") || grantedScopes.includes(requiredScope);
 }
