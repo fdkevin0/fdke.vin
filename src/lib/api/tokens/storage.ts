@@ -1,14 +1,25 @@
-import { generateApiToken } from "@/lib/api/tokens/crypto";
-import type { ApiScope } from "@/lib/api/tokens/scopes";
-import { hasRequiredScope, isApiScope } from "@/lib/api/tokens/scopes";
+import { z } from "zod";
+import {
+	type ApiScope,
+	apiScopeSchema,
+	hasRequiredScope,
+	isApiScope,
+} from "@/lib/api/tokens/scopes";
 import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 import { requireCloudflareEnv, runInBackground } from "@/lib/cloudflare-runtime";
-import { sha256Hex } from "@/lib/crypto";
+import { base64Url, sha256Hex } from "@/lib/crypto";
 
 const LAST_USED_THROTTLE_MS = 5 * 60 * 1000;
 
-const TOKEN_COLUMNS =
-	"id, owner_uid, owner_email, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id, token_hash";
+const TOKEN_COLUMNS = `id, owner_uid AS ownerUid, owner_email AS ownerEmail, name,
+	token_prefix AS prefix, scopes, expires_at AS expiresAt, last_used_at AS lastUsedAt,
+	revoked_at AS revokedAt, created_at AS createdAt, updated_at AS updatedAt,
+	rotated_from_token_id AS rotatedFromTokenId`;
+
+const INSERT_TOKEN_SQL = `INSERT INTO api_tokens (
+	id, owner_uid, owner_email, name, token_prefix, token_hash, scopes, expires_at,
+	last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?) RETURNING ${TOKEN_COLUMNS}`;
 
 export interface StoredApiToken {
 	id: string;
@@ -30,131 +41,140 @@ export interface CreatedApiToken {
 	secret: string;
 }
 
-interface TokenRow {
-	id: string;
-	owner_uid: string;
-	owner_email: string;
-	name: string;
-	token_prefix: string;
-	scopes: string;
-	expires_at: string | null;
-	last_used_at: string | null;
-	revoked_at: string | null;
-	created_at: string;
-	updated_at: string;
-	rotated_from_token_id: string | null;
-	token_hash: string;
-}
-
 export interface VerifiedApiToken {
 	token: StoredApiToken;
 	owner: CloudflareAccessUser;
 }
 
-export async function listApiTokensForUser(user: CloudflareAccessUser): Promise<StoredApiToken[]> {
-	const db = await getApiTokensDb();
-	const result = await db
-		.prepare(
-			`SELECT ${TOKEN_COLUMNS}
-			 FROM api_tokens
-			 WHERE owner_uid = ?
-			 ORDER BY created_at DESC`,
-		)
-		.bind(user.uid ?? user.email)
-		.all<TokenRow>();
+type TokenRow = Omit<StoredApiToken, "scopes"> & { scopes: string };
 
+export const tokenWriteSchema = z.object({
+	name: z.string("Token name is required").trim().min(1, "Token name is required"),
+	scopes: z
+		.array(apiScopeSchema, "At least one scope is required")
+		.min(1, "At least one scope is required")
+		.transform((scopes) => [...new Set(scopes)]),
+	expiresAt: z
+		.union([z.string(), z.null()])
+		.optional()
+		.transform((value, context) => {
+			if (!value) return null;
+			const date = new Date(value);
+			if (!Number.isNaN(date.getTime())) return date.toISOString();
+			context.addIssue({ code: "custom", message: "Invalid expiresAt value" });
+			return z.NEVER;
+		}),
+});
+
+export type TokenWriteInput = z.output<typeof tokenWriteSchema>;
+
+const ownerKey = (user: CloudflareAccessUser) => user.uid ?? user.email;
+const getDb = async (): Promise<D1Database> => (await requireCloudflareEnv("DATABASE")).DATABASE;
+
+const parseStoredScopes = (value: string): ApiScope[] => {
+	const parsed = JSON.parse(value) as unknown;
+	return Array.isArray(parsed)
+		? parsed.filter((entry): entry is ApiScope => typeof entry === "string" && isApiScope(entry))
+		: [];
+};
+
+const mapTokenRow = (row: TokenRow): StoredApiToken => ({
+	...row,
+	scopes: parseStoredScopes(row.scopes),
+});
+
+async function prepareNewToken(
+	db: D1Database,
+	meta: {
+		ownerUid: string;
+		ownerEmail: string;
+		name: string;
+		scopesJson: string;
+		expiresAt: string | null;
+		rotatedFromTokenId: string | null;
+	},
+) {
+	const bytes = new Uint8Array(32);
+	crypto.getRandomValues(bytes);
+	const secret = `fdv_${base64Url(bytes)}`;
+	const now = new Date().toISOString();
+	const statement = db
+		.prepare(INSERT_TOKEN_SQL)
+		.bind(
+			crypto.randomUUID(),
+			meta.ownerUid,
+			meta.ownerEmail,
+			meta.name,
+			secret.slice(0, 16),
+			await sha256Hex(secret),
+			meta.scopesJson,
+			meta.expiresAt,
+			now,
+			now,
+			meta.rotatedFromTokenId,
+		);
+	return { secret, statement };
+}
+
+export async function listApiTokensForUser(user: CloudflareAccessUser): Promise<StoredApiToken[]> {
+	const db = await getDb();
+	const result = await db
+		.prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE owner_uid = ? ORDER BY created_at DESC`)
+		.bind(ownerKey(user))
+		.all<TokenRow>();
 	return (result.results ?? []).map(mapTokenRow);
 }
 
-export async function createApiToken(options: {
-	user: CloudflareAccessUser;
-	name: string;
-	scopes: ApiScope[];
-	expiresAt: string | null;
-}): Promise<CreatedApiToken> {
+export async function createApiToken(
+	options: { user: CloudflareAccessUser } & TokenWriteInput,
+): Promise<CreatedApiToken> {
 	const { user, name, scopes, expiresAt } = options;
-	const db = await getApiTokensDb();
-	const generated = await generateApiToken();
-
-	await db
-		.prepare(
-			`INSERT INTO api_tokens (
-				id, owner_uid, owner_email, name, token_prefix, token_hash, scopes, expires_at,
-				last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL)`,
-		)
-		.bind(
-			generated.id,
-			user.uid ?? user.email,
-			user.email,
-			name,
-			generated.prefix,
-			generated.hash,
-			JSON.stringify(scopes),
-			expiresAt,
-			generated.createdAt,
-			generated.createdAt,
-		)
-		.run();
-
-	return {
-		token: {
-			id: generated.id,
-			ownerUid: user.uid ?? user.email,
-			ownerEmail: user.email,
-			name,
-			prefix: generated.prefix,
-			scopes,
-			expiresAt,
-			lastUsedAt: null,
-			revokedAt: null,
-			createdAt: generated.createdAt,
-			updatedAt: generated.createdAt,
-			rotatedFromTokenId: null,
-		},
-		secret: generated.secret,
-	};
+	const db = await getDb();
+	const { secret, statement } = await prepareNewToken(db, {
+		ownerUid: ownerKey(user),
+		ownerEmail: user.email,
+		name,
+		scopesJson: JSON.stringify(scopes),
+		expiresAt,
+		rotatedFromTokenId: null,
+	});
+	const row = await statement.first<TokenRow>();
+	if (!row) throw new Error("Failed to create token");
+	return { token: mapTokenRow(row), secret };
 }
 
-export async function updateApiToken(options: {
-	user: CloudflareAccessUser;
-	tokenId: string;
-	name: string;
-	scopes: ApiScope[];
-	expiresAt: string | null;
-}): Promise<StoredApiToken | null> {
+export async function updateApiToken(
+	options: { user: CloudflareAccessUser; tokenId: string } & TokenWriteInput,
+): Promise<StoredApiToken | null> {
 	const { user, tokenId, name, scopes, expiresAt } = options;
-	const db = await getApiTokensDb();
-	const now = new Date().toISOString();
-
-	const updated = await db
+	const db = await getDb();
+	const row = await db
 		.prepare(
-			`UPDATE api_tokens
-			 SET name = ?, scopes = ?, expires_at = ?, updated_at = ?
-			 WHERE id = ? AND owner_uid = ?
-			 RETURNING ${TOKEN_COLUMNS}`,
+			`UPDATE api_tokens SET name = ?, scopes = ?, expires_at = ?, updated_at = ?
+			 WHERE id = ? AND owner_uid = ? RETURNING ${TOKEN_COLUMNS}`,
 		)
-		.bind(name, JSON.stringify(scopes), expiresAt, now, tokenId, user.uid ?? user.email)
+		.bind(
+			name,
+			JSON.stringify(scopes),
+			expiresAt,
+			new Date().toISOString(),
+			tokenId,
+			ownerKey(user),
+		)
 		.first<TokenRow>();
-
-	return updated ? mapTokenRow(updated) : null;
+	return row ? mapTokenRow(row) : null;
 }
 
 export async function revokeApiToken(
 	user: CloudflareAccessUser,
 	tokenId: string,
 ): Promise<boolean> {
-	const db = await getApiTokensDb();
+	const db = await getDb();
 	const now = new Date().toISOString();
 	const result = await db
-		.prepare(
-			`UPDATE api_tokens
-			 SET revoked_at = ?, updated_at = ?
-			 WHERE id = ? AND owner_uid = ?`,
-		)
-		.bind(now, now, tokenId, user.uid ?? user.email)
+		.prepare("UPDATE api_tokens SET revoked_at = ?, updated_at = ? WHERE id = ? AND owner_uid = ?")
+		.bind(now, now, tokenId, ownerKey(user))
 		.run();
-
 	return (result.meta.changes ?? 0) > 0;
 }
 
@@ -162,166 +182,66 @@ export async function rotateApiToken(options: {
 	user: CloudflareAccessUser;
 	tokenId: string;
 }): Promise<CreatedApiToken | null> {
-	const db = await getApiTokensDb();
-	const existing = await getOwnedTokenRow(db, options.user, options.tokenId);
-	if (!existing) {
-		return null;
-	}
+	const db = await getDb();
+	const uid = ownerKey(options.user);
+	const existing = await db
+		.prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE id = ? AND owner_uid = ? LIMIT 1`)
+		.bind(options.tokenId, uid)
+		.first<TokenRow>();
+	if (!existing) return null;
 
 	const now = new Date().toISOString();
-	const generated = await generateApiToken();
-	const scopes = parseStoredScopes(existing.scopes);
-
-	await db.batch([
+	const { secret, statement } = await prepareNewToken(db, {
+		ownerUid: existing.ownerUid,
+		ownerEmail: existing.ownerEmail,
+		name: existing.name,
+		scopesJson: existing.scopes,
+		expiresAt: existing.expiresAt,
+		rotatedFromTokenId: existing.id,
+	});
+	const [, inserted] = await db.batch<TokenRow>([
 		db
 			.prepare(
 				"UPDATE api_tokens SET revoked_at = ?, updated_at = ? WHERE id = ? AND owner_uid = ?",
 			)
-			.bind(now, now, options.tokenId, options.user.uid ?? options.user.email),
-		db
-			.prepare(
-				`INSERT INTO api_tokens (
-					id, owner_uid, owner_email, name, token_prefix, token_hash, scopes, expires_at,
-					last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`,
-			)
-			.bind(
-				generated.id,
-				existing.owner_uid,
-				existing.owner_email,
-				existing.name,
-				generated.prefix,
-				generated.hash,
-				existing.scopes,
-				existing.expires_at,
-				generated.createdAt,
-				generated.createdAt,
-				existing.id,
-			),
+			.bind(now, now, options.tokenId, uid),
+		statement,
 	]);
-
-	return {
-		token: {
-			id: generated.id,
-			ownerUid: existing.owner_uid,
-			ownerEmail: existing.owner_email,
-			name: existing.name,
-			prefix: generated.prefix,
-			scopes,
-			expiresAt: existing.expires_at,
-			lastUsedAt: null,
-			revokedAt: null,
-			createdAt: generated.createdAt,
-			updatedAt: generated.createdAt,
-			rotatedFromTokenId: existing.id,
-		},
-		secret: generated.secret,
-	};
+	const row = inserted?.results[0];
+	if (!row) throw new Error("Failed to rotate token");
+	return { token: mapTokenRow(row), secret };
 }
 
 export async function verifyApiToken(
 	secret: string,
 	requiredScope: string,
 ): Promise<VerifiedApiToken | null> {
-	const db = await getApiTokensDb();
-	const hash = await sha256Hex(secret);
-	const result = await db
-		.prepare(
-			`SELECT id, owner_uid, owner_email, name, token_prefix, scopes, expires_at, last_used_at, revoked_at, created_at, updated_at, rotated_from_token_id, token_hash
-			 FROM api_tokens
-			 WHERE token_hash = ?
-			 LIMIT 1`,
-		)
-		.bind(hash)
+	const db = await getDb();
+	const row = await db
+		.prepare(`SELECT ${TOKEN_COLUMNS} FROM api_tokens WHERE token_hash = ? LIMIT 1`)
+		.bind(await sha256Hex(secret))
 		.first<TokenRow>();
+	if (!row || row.revokedAt) return null;
+	if (row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now()) return null;
 
-	if (!result) {
-		return null;
-	}
-
-	if (result.revoked_at) {
-		return null;
-	}
-
-	if (result.expires_at && new Date(result.expires_at).getTime() <= Date.now()) {
-		return null;
-	}
-
-	const scopes = parseStoredScopes(result.scopes);
-	if (!hasRequiredScope(scopes, requiredScope)) {
-		return null;
-	}
+	const token = mapTokenRow(row);
+	if (!hasRequiredScope(token.scopes, requiredScope)) return null;
 
 	// Throttle last_used_at writes so high-frequency API calls don't amplify D1 writes.
 	const nowMs = Date.now();
-	const lastUsedMs = result.last_used_at ? new Date(result.last_used_at).getTime() : Number.NaN;
+	const lastUsedMs = row.lastUsedAt ? new Date(row.lastUsedAt).getTime() : Number.NaN;
 	if (!Number.isFinite(lastUsedMs) || nowMs - lastUsedMs >= LAST_USED_THROTTLE_MS) {
 		const now = new Date(nowMs).toISOString();
 		await runInBackground(
 			db
 				.prepare("UPDATE api_tokens SET last_used_at = ?, updated_at = ? WHERE id = ?")
-				.bind(now, now, result.id)
+				.bind(now, now, row.id)
 				.run(),
 		);
 	}
 
 	return {
-		token: mapTokenRow(result),
-		owner: {
-			email: result.owner_email,
-			name: undefined,
-			uid: result.owner_uid,
-			common_name: undefined,
-		},
+		token,
+		owner: { email: row.ownerEmail, name: undefined, uid: row.ownerUid, common_name: undefined },
 	};
-}
-
-async function getApiTokensDb(): Promise<D1Database> {
-	return (await requireCloudflareEnv("DATABASE")).DATABASE;
-}
-
-async function getOwnedTokenRow(
-	db: D1Database,
-	user: CloudflareAccessUser,
-	tokenId: string,
-): Promise<TokenRow | null> {
-	const result = await db
-		.prepare(
-			`SELECT ${TOKEN_COLUMNS}
-			 FROM api_tokens
-			 WHERE id = ? AND owner_uid = ?
-			 LIMIT 1`,
-		)
-		.bind(tokenId, user.uid ?? user.email)
-		.first<TokenRow>();
-
-	return result ?? null;
-}
-
-function mapTokenRow(row: TokenRow): StoredApiToken {
-	return {
-		id: row.id,
-		ownerUid: row.owner_uid,
-		ownerEmail: row.owner_email,
-		name: row.name,
-		prefix: row.token_prefix,
-		scopes: parseStoredScopes(row.scopes),
-		expiresAt: row.expires_at,
-		lastUsedAt: row.last_used_at,
-		revokedAt: row.revoked_at,
-		createdAt: row.created_at,
-		updatedAt: row.updated_at,
-		rotatedFromTokenId: row.rotated_from_token_id,
-	};
-}
-
-function parseStoredScopes(value: string): ApiScope[] {
-	const parsed = JSON.parse(value) as unknown;
-	if (!Array.isArray(parsed)) {
-		return [];
-	}
-
-	return parsed.filter(
-		(entry): entry is ApiScope => typeof entry === "string" && isApiScope(entry),
-	);
 }

@@ -1,39 +1,24 @@
 import { z } from "zod";
-import type { FeedEnv } from "@/lib/feed/runtime";
-import {
-	getFeedItemForAi,
-	markFeedItemAiFailed,
-	markFeedItemAiProcessing,
-	recordFeedItemAiResult,
-} from "@/lib/feed/storage";
-import type { AiTranslationResult } from "@/lib/feed/types";
+import { getErrorMessage } from "@/lib/api/http";
+import { getFeedItemForAi, recordFeedItemAiResult, setFeedItemAiStatus } from "@/lib/feed/storage";
 import { FEED_TRANSLATION_MODEL } from "@/lib/feed/types";
 
-const FEED_TRANSLATION_RESPONSE_SCHEMA = {
-	type: "object",
-	properties: {
-		language: {
-			type: "string",
-			description:
-				"Source language as a lowercase ISO-639-1 code. Return an empty string if unknown.",
-		},
-		title_en: {
-			type: "string",
-			description: "English translation of the RSS item title.",
-		},
-		summary_en: {
-			type: "string",
-			description: "English translation of the RSS item summary.",
-		},
-	},
-	required: ["language", "title_en", "summary_en"],
-	additionalProperties: false,
-} as const;
+const aiTranslationResponseSchema = z.object({
+	language: z
+		.string()
+		.describe("Source language as a lowercase ISO-639-1 code. Return an empty string if unknown."),
+	title_en: z.string().describe("English translation of the RSS item title."),
+	summary_en: z.string().describe("English translation of the RSS item summary."),
+});
 
-export async function processAiMessage(env: FeedEnv, itemId: string): Promise<void> {
+const { $schema: _, ...FEED_TRANSLATION_RESPONSE_SCHEMA } = z.toJSONSchema(
+	aiTranslationResponseSchema,
+);
+
+export async function processAiMessage(env: Env, itemId: string): Promise<void> {
 	if (!env.AI) {
 		console.error("[feed:ai] AI binding is not configured", { itemId });
-		await markFeedItemAiFailed(env, itemId);
+		await setFeedItemAiStatus(env, itemId, "failed");
 		return;
 	}
 
@@ -43,7 +28,7 @@ export async function processAiMessage(env: FeedEnv, itemId: string): Promise<vo
 		return;
 	}
 
-	await markFeedItemAiProcessing(env, itemId);
+	await setFeedItemAiStatus(env, itemId, "processing");
 
 	if (!item.summary) {
 		console.error("[feed:ai] feed item summary is missing", {
@@ -51,82 +36,52 @@ export async function processAiMessage(env: FeedEnv, itemId: string): Promise<vo
 			title: item.title,
 			url: item.url,
 		});
-		await markFeedItemAiFailed(env, itemId);
+		await setFeedItemAiStatus(env, itemId, "failed");
 		return;
 	}
 
 	try {
-		const result = await translateContent(env, item.title, item.url, item.summary.slice(0, 4000));
+		const content = item.summary.slice(0, 4000);
+		const response = (await env.AI.run(FEED_TRANSLATION_MODEL as keyof AiModels, {
+			messages: [
+				{
+					role: "system",
+					content:
+						"You translate RSS item titles and summaries for a bilingual RSS dashboard. Detect the original language, translate into concise natural English, and preserve meaning. If the source language is English, keep the original title and summary. Return only fields that satisfy the provided JSON schema. For language, return a lowercase ISO-639-1 code, or an empty string if unknown.",
+				},
+				{
+					role: "user",
+					content: [`Title: ${item.title}`, `URL: ${item.url}`, "RSS summary:", content].join(
+						"\n\n",
+					),
+				},
+			],
+			response_format: {
+				type: "json_schema",
+				json_schema: FEED_TRANSLATION_RESPONSE_SCHEMA,
+			},
+		})) as { response?: unknown; result?: { response?: unknown } };
+
+		const parsed = parseAiTranslationResponse(
+			response?.response ?? response?.result?.response ?? response,
+		);
+
 		await recordFeedItemAiResult(env, {
 			itemId,
-			sourceLanguage: result.language,
-			titleEn: result.titleEn,
-			summaryEn: result.summaryEn,
+			sourceLanguage: parsed.language.trim().toLowerCase() || null,
+			titleEn: parsed.title_en.trim() || item.title,
+			summaryEn: parsed.summary_en.trim() || content,
 		});
 	} catch (error) {
 		console.error("[feed:ai] AI processing failed", {
 			itemId,
 			title: item.title,
 			url: item.url,
-			error: error instanceof Error ? error.message : "Unknown error",
+			error: getErrorMessage(error, "Unknown error"),
 		});
-		await markFeedItemAiFailed(env, itemId);
+		await setFeedItemAiStatus(env, itemId, "failed");
 	}
 }
-
-async function translateContent(
-	env: FeedEnv,
-	title: string,
-	url: string,
-	content: string,
-): Promise<AiTranslationResult> {
-	const request = {
-		messages: [
-			{
-				role: "system",
-				content:
-					"You translate RSS item titles and summaries for a bilingual RSS dashboard. Detect the original language, translate into concise natural English, and preserve meaning. If the source language is English, keep the original title and summary. Return only fields that satisfy the provided JSON schema. For language, return a lowercase ISO-639-1 code, or an empty string if unknown.",
-			},
-			{
-				role: "user",
-				content: [`Title: ${title}`, `URL: ${url}`, "RSS summary:", content].join("\n\n"),
-			},
-		],
-		response_format: {
-			type: "json_schema",
-			json_schema: FEED_TRANSLATION_RESPONSE_SCHEMA,
-		},
-	};
-
-	const response = (await env.AI.run(FEED_TRANSLATION_MODEL as keyof AiModels, request)) as {
-		response?: unknown;
-		result?: { response?: unknown };
-	};
-	const payload = response?.response ?? response?.result?.response ?? response;
-	const parsed = parseAiTranslationResponse(payload);
-
-	const normalizedLanguage = parsed.language.trim().toLowerCase();
-	const language = normalizedLanguage || null;
-	const titleEn = parsed.title_en.trim() || title;
-	const summaryEn = parsed.summary_en.trim() || content;
-
-	if (!titleEn || !summaryEn) {
-		throw new Error("AI response did not include required translation fields");
-	}
-
-	return {
-		language,
-		titleEn,
-		summaryEn,
-	};
-}
-
-/** The model's JSON must satisfy FEED_TRANSLATION_RESPONSE_SCHEMA — enforce it at runtime. */
-const aiTranslationResponseSchema = z.object({
-	language: z.string(),
-	title_en: z.string(),
-	summary_en: z.string(),
-});
 
 export function parseAiTranslationResponse(
 	payload: unknown,

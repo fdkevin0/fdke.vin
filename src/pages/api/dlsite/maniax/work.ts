@@ -1,26 +1,15 @@
 export const prerender = false;
 
-import type { APIRoute } from "astro";
 import { getDlsiteWorkInfo, parseDlsiteLocale } from "@/lib/api/dlsite";
-import { errorResponse, jsonError, jsonNoStore, logApiError } from "@/lib/api/http";
+import { apiRoute, HttpError } from "@/lib/api/http";
 
-export const GET: APIRoute = async ({ url }) => {
+export const GET = apiRoute("dlsite.maniax.work", "Failed to fetch DLsite work", ({ url }) => {
 	const code = url.searchParams.get("code")?.trim();
-	if (!code) {
-		return jsonError(400, "Please provide a code parameter");
-	}
+	if (!code) throw new HttpError(400, "Please provide a code parameter");
 
 	const localeParam = url.searchParams.get("locale");
 	const locale = parseDlsiteLocale(localeParam);
-	if (localeParam && !locale) {
-		return jsonError(400, "Invalid locale parameter");
-	}
+	if (localeParam && !locale) throw new HttpError(400, "Invalid locale parameter");
 
-	try {
-		const result = await getDlsiteWorkInfo(code, locale);
-		return jsonNoStore(result);
-	} catch (error) {
-		logApiError("dlsite.maniax.work", error, { code, locale: locale ?? null });
-		return errorResponse(error, "Failed to fetch DLsite work");
-	}
-};
+	return getDlsiteWorkInfo(code, locale);
+});

@@ -1,65 +1,28 @@
 import { decodeHTML } from "entities/decode";
 import type { BocRateRow } from "@/lib/api/exchange/boc";
 
-/**
- * The Bank of China published-rates page, English edition. The table is plain
- * server-rendered HTML with one seven-cell row per currency.
- */
 const BOC_URL = "https://www.bankofchina.com/sourcedb/whpj/enindex_1619.html";
-
-/** The header row's first cell — skipped rather than parsed as a currency. */
 const HEADER_CELL = "Currency Name";
-
-/** Every BOC rate row carries exactly these seven cells, in this order. */
 const CELLS_PER_ROW = 7;
 
-/**
- * The cron expression that drives the poll, matched in `src/worker.ts` to tell
- * this trigger apart from the hourly feed run. Must stay in sync with
- * `triggers.crons` in `wrangler.jsonc`.
- *
- * BOC publishes about three times a day, so a quarter-hour poll cannot miss a
- * publication; the watermark below makes the runs in between free anyway.
- */
+/** Must stay in sync with `triggers.crons` in `wrangler.jsonc`. */
 export const BOC_POLL_CRON = "*/15 * * * *";
 
 export interface BocPollResult {
-	/** Rows parsed off the page. */
 	fetched: number;
-	/** Rows that were new — i.e. a currency/pub_time pair not already stored. */
 	inserted: number;
-	/** True when the watermark already covered the fetched round and nothing was written. */
 	alreadyStored: boolean;
 }
 
-/**
- * The last publication round the poll stored: its publication time, and how many
- * rows of it landed. The count is what keeps a round that only partly parsed
- * recoverable — see {@link isPublicationRoundStored}.
- */
 export interface PollWatermark {
 	pubTime: string;
 	rowCount: number;
 }
 
-/**
- * One BOC rate poll: fetch the published-rates page, parse it, and append the
- * publication round if we have not already stored it.
- */
 export async function pollBocRates(env: Env): Promise<BocPollResult> {
-	const rates = await fetchBocRates();
-	return recordPublicationRound(env, rates);
+	return recordPublicationRound(env, await fetchBocRates());
 }
 
-/**
- * Store a fetched publication round, unless the watermark says we already have it.
- *
- * `boc_rate_history` is keyed by `(currency, pub_time)`, so re-inserting a stored
- * round would be harmless — but it would cost one ignored statement per currency,
- * on every run, for the ~99% of runs that fall between rounds. Reading the
- * watermark first makes "is this round new?" one decision here rather than forty
- * conflicts in D1.
- */
 export async function recordPublicationRound(
 	env: Env,
 	rates: BocRateRow[],
@@ -75,33 +38,16 @@ export async function recordPublicationRound(
 	return { fetched: rates.length, inserted, alreadyStored: false };
 }
 
-/**
- * The newest publication time on a fetched page, or `null` if it held no rows.
- *
- * `pub_time` is a zero-padded `YYYY/MM/DD HH:MM:SS`, so string order is
- * chronological order and no parsing is needed to compare two of them.
- */
 export function latestPublicationTime(rates: BocRateRow[]): string | null {
-	let latest: string | null = null;
-	for (const rate of rates) {
-		if (latest === null || rate.pubTime > latest) latest = rate.pubTime;
-	}
-	return latest;
+	return rates.reduce<string | null>(
+		(latest, { pubTime }) => (latest === null || pubTime > latest ? pubTime : latest),
+		null,
+	);
 }
 
 /**
- * True when the page is exactly the publication round the watermark recorded,
- * i.e. the poll has nothing to write.
- *
- * Two guards keep the watermark from hiding a row we never stored, which the
- * `(currency, pub_time)` primary key can no longer heal once we stop writing:
- *
- * - *every* row must sit at the watermark's publication time, not merely be no
- *   newer than it. BOC advances all currencies together, so this is normally one
- *   comparison; a currency that somehow lagged behind still gets written.
- * - the page must hold no more rows than we stored. `parseBocRates` drops rows it
- *   cannot read, so a round can land incomplete — the count is what makes the
- *   next poll re-write it instead of skipping it forever.
+ * True only when every row matches the watermark's `pubTime` and the page does
+ * not hold more rows than we stored, so partially parsed or lagging rounds re-write.
  */
 export function isPublicationRoundStored(
 	rates: BocRateRow[],
@@ -112,27 +58,18 @@ export function isPublicationRoundStored(
 	return rates.every((rate) => rate.pubTime === watermark.pubTime);
 }
 
-/**
- * The last round we stored, or `null` before the first poll — the one statement a
- * poll between rounds issues.
- *
- * A read failure is reported as "no watermark", which falls back to a full
- * write pass with primary-key conflict protection (see `docs/exchange-rates.md`).
- */
 async function readPollWatermark(env: Env): Promise<PollWatermark | null> {
 	try {
 		const row = await env.DATABASE.prepare(
 			"SELECT last_pub_time, last_row_count FROM boc_poll_state WHERE id = 1",
 		).first<{ last_pub_time: string; last_row_count: number }>();
-		if (!row) return null;
-		return { pubTime: row.last_pub_time, rowCount: row.last_row_count };
+		return row ? { pubTime: row.last_pub_time, rowCount: row.last_row_count } : null;
 	} catch (error) {
 		console.warn("[cron:boc] could not read the poll watermark", error);
 		return null;
 	}
 }
 
-/** Fetch and parse the BOC published-rates page. */
 export async function fetchBocRates(): Promise<BocRateRow[]> {
 	const response = await fetch(BOC_URL);
 	if (!response.ok) {
@@ -144,12 +81,9 @@ export async function fetchBocRates(): Promise<BocRateRow[]> {
 }
 
 /**
- * Parse the rate table out of a BOC page response.
- *
- * Uses `HTMLRewriter` so the page streams rather than landing in memory as a
- * string. Only *start* tags drive the state machine — `</td>` and `</tr>` are
- * optional in HTML and BOC's markup cannot be relied on to emit them — so a new
- * `<td>` closes the previous cell and a new `<tr>` closes the previous row.
+ * Drive state from start tags only: `</td>` and `</tr>` are optional in HTML
+ * and omitted in BOC's markup, so a new `<td>` closes the previous cell and a
+ * new `<tr>` closes the previous row.
  */
 export async function parseBocRates(response: Response): Promise<BocRateRow[]> {
 	const rows: BocRateRow[] = [];
@@ -167,10 +101,6 @@ export async function parseBocRates(response: Response): Promise<BocRateRow[]> {
 		cells = [];
 	};
 
-	const appendText = (text: string) => {
-		if (cell !== null) cell += text;
-	};
-
 	const rewriter = new HTMLRewriter()
 		.on("tr", {
 			element() {
@@ -178,41 +108,31 @@ export async function parseBocRates(response: Response): Promise<BocRateRow[]> {
 				closeRow();
 			},
 		})
-		// A `td` text handler fires for the cell's whole subtree, so text nested in
-		// `<td><font>7.09</font></td>` arrives here too — a second `td *` handler
-		// would append the same chunk twice.
+		// A `td` text handler fires for its whole subtree (e.g. `<td><font>7.09</font></td>`).
 		.on("td", {
 			element() {
 				closeCell();
 				cell = "";
 			},
 			text(chunk) {
-				appendText(chunk.text);
+				if (cell !== null) cell += chunk.text;
 			},
 		});
 
 	await rewriter.transform(response).arrayBuffer();
-
-	// The document ends without another `<tr>` to close the final row.
 	closeCell();
 	closeRow();
-
 	return rows;
 }
 
-/**
- * Turn one row's raw cell texts into a rate row, or `null` when the row is not a
- * rate row (wrong cell count, the header, or an empty currency).
- */
 export function parseRateCells(cells: string[]): BocRateRow | null {
 	if (cells.length !== CELLS_PER_ROW) return null;
 
 	const currency = cleanText(cells[0] ?? "");
 	if (!currency || currency === HEADER_CELL) return null;
 
-	// The publication cell trails a non-breaking space; drop it outright rather
-	// than folding it to a space, so the stored `pub_time` string stays byte-for-byte
-	// what the previous cheerio-based poller wrote (it is half the primary key).
+	// Drop NBSP outright rather than folding to space so `pub_time` stays
+	// byte-for-byte compatible with existing primary-key rows in D1.
 	const pubTime = decodeHTML(cells[6] ?? "")
 		.replace(/\u00a0/g, "")
 		.trim();
@@ -229,16 +149,10 @@ export function parseRateCells(cells: string[]): BocRateRow | null {
 	};
 }
 
-/**
- * Append the rows of a round we have not stored yet and advance the watermark
- * over them; returns how many rows were actually new.
- */
 export async function storePublicationRound(env: Env, rates: BocRateRow[]): Promise<number> {
 	const latest = latestPublicationTime(rates);
 	if (latest === null) return 0;
 
-	// One statement per row so a single malformed currency cannot reject the
-	// whole round, batched into one round trip.
 	const inserts = rates.map((rate) =>
 		env.DATABASE.prepare(
 			`INSERT OR IGNORE INTO boc_rate_history
@@ -255,10 +169,8 @@ export async function storePublicationRound(env: Env, rates: BocRateRow[]): Prom
 		),
 	);
 
-	// Last in the same batch — D1 runs a batch as one transaction, so the watermark
-	// cannot move past rows that failed to land. The `WHERE` guard keeps it
-	// monotonic: a stale page can never rewind it and hide a later round, but a
-	// fuller read of the round we are already on can raise the count.
+	// Keep watermark last in the D1 batch transaction; the WHERE guard keeps it
+	// monotonic while still letting a fuller read of the same round raise the count.
 	const advanceWatermark = env.DATABASE.prepare(
 		`INSERT INTO boc_poll_state (id, last_pub_time, last_row_count) VALUES (1, ?1, ?2)
 		 ON CONFLICT(id) DO UPDATE SET last_pub_time = ?1, last_row_count = ?2
@@ -271,15 +183,11 @@ export async function storePublicationRound(env: Env, rates: BocRateRow[]): Prom
 		.reduce((sum, result) => sum + (result.meta?.changes ?? 0), 0);
 }
 
-/**
- * `HTMLRewriter` hands back raw source text, so character references arrive
- * undecoded (`&nbsp;`, `&#160;`, etc.); `trim()` also strips leading/trailing NBSP.
- */
+// HTMLRewriter yields raw source text with undecoded HTML entities.
 function cleanText(value: string): string {
 	return decodeHTML(value).trim();
 }
 
-/** A rate cell is a number or blank; anything else is stored as `NULL`. */
 function toNumber(value: string | undefined): number | null {
 	const cleaned = cleanText(value ?? "");
 	if (!cleaned) return null;
