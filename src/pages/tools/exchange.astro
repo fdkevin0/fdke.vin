@@ -38,11 +38,11 @@ import PageLayout from "@/layouts/Base.astro";
 						>
 							<tr>
 								<th class="px-4 py-3 text-left font-semibold">Time</th>
-								<th class="px-4 py-3 text-right font-semibold">Buy (Spot)</th>
-								<th class="px-4 py-3 text-right font-semibold">Buy (Cash)</th>
-								<th class="px-4 py-3 text-right font-semibold">Sell (Spot)</th>
-								<th class="px-4 py-3 text-right font-semibold">Sell (Cash)</th>
-								<th class="px-4 py-3 text-right font-semibold">Mid</th>
+								{
+									["Buy (Spot)", "Buy (Cash)", "Sell (Spot)", "Sell (Cash)", "Mid"].map((label) => (
+										<th class="px-4 py-3 text-right font-semibold">{label}</th>
+									))
+								}
 							</tr>
 						</thead>
 						<tbody class="divide-y divide-[var(--tool-line)] text-sm" data-rates></tbody>
@@ -56,12 +56,13 @@ import PageLayout from "@/layouts/Base.astro";
 <script>
 	import type { BocRateRow } from "@/lib/api/exchange/boc";
 
-	const root = document.querySelector("[data-exchange-rates]");
-	if (root instanceof HTMLElement) {
+	const root = document.querySelector<HTMLElement>("[data-exchange-rates]");
+	if (root) {
+		const q = <T extends HTMLElement>(selector: string) => root.querySelector(selector) as T;
 		const currency = root.querySelector("[data-currency]") as unknown as HTMLSelectElement;
-		const refresh = root.querySelector("[data-refresh]") as HTMLButtonElement;
-		const status = root.querySelector("[data-status]") as HTMLElement;
-		const rates = root.querySelector("[data-rates]") as HTMLTableSectionElement;
+		const refresh = q<HTMLButtonElement>("[data-refresh]");
+		const status = q("[data-status]");
+		const rates = q<HTMLTableSectionElement>("[data-rates]");
 		const format = new Intl.NumberFormat("en-US", {
 			minimumFractionDigits: 2,
 			maximumFractionDigits: 2,
@@ -71,40 +72,40 @@ import PageLayout from "@/layouts/Base.astro";
 			status.textContent = message;
 			status.classList.toggle("tool-status--danger", error);
 		};
+		const cell = (textContent: string, align = "text-right") =>
+			Object.assign(document.createElement("td"), {
+				className: `px-4 py-3 tabular-nums ${align}`,
+				textContent,
+			});
 
 		const render = (rows: BocRateRow[], code: string) => {
-			rates.replaceChildren();
-			for (const [index, row] of rows.entries()) {
-				const tr = document.createElement("tr");
-				tr.className = index === 0 ? "bg-accent/5 dark:bg-accent/10" : "even:bg-global-text/5";
-				for (const [value, className] of [
-					[row.pubTime, "text-left font-semibold"],
-					[display(row.buyingRate), "text-right"],
-					[display(row.cashBuyingRate), "text-right"],
-					[display(row.sellingRate), "text-right"],
-					[display(row.cashSellingRate), "text-right"],
-					[display(row.middleRate), "text-right font-semibold"],
-				] as const) {
-					const td = document.createElement("td");
-					td.className = `px-4 py-3 tabular-nums ${className}`;
-					td.textContent = value;
-					tr.appendChild(td);
-				}
-				rates.appendChild(tr);
-			}
+			rates.replaceChildren(
+				...rows.map((row, index) => {
+					const tr = Object.assign(document.createElement("tr"), {
+						className: index === 0 ? "bg-accent/5 dark:bg-accent/10" : "even:bg-global-text/5",
+					});
+					tr.replaceChildren(
+						cell(row.pubTime, "text-left font-semibold"),
+						cell(display(row.buyingRate)),
+						cell(display(row.cashBuyingRate)),
+						cell(display(row.sellingRate)),
+						cell(display(row.cashSellingRate)),
+						cell(display(row.middleRate), "text-right font-semibold"),
+					);
+					return tr;
+				}),
+			);
 
 			const [latest, previous] = rows;
 			const delta =
 				latest?.middleRate != null && previous?.middleRate != null
 					? latest.middleRate - previous.middleRate
 					: null;
-			(root.querySelector("[data-change]") as HTMLElement).textContent =
+			q("[data-change]").textContent =
 				delta == null
 					? "--"
 					: `${delta === 0 ? "Flat" : delta > 0 ? "Up" : "Down"} ${Math.abs(delta).toFixed(2)}`;
-			(root.querySelector("[data-compare]") as HTMLElement).textContent = previous
-				? `· vs ${previous.pubTime}`
-				: "";
+			q("[data-compare]").textContent = previous ? `· vs ${previous.pubTime}` : "";
 			setStatus(rows.length ? `${code} · ${rows.length} latest quotes` : `${code} · No data.`);
 		};
 
@@ -127,12 +128,10 @@ import PageLayout from "@/layouts/Base.astro";
 		};
 
 		fetch("/api/exchange/currencies")
-			.then((response) => (response.ok ? (response.json() as Promise<string[]>) : Promise.reject()))
+			.then((res) => (res.ok ? (res.json() as Promise<string[]>) : Promise.reject()))
 			.then((codes) => {
 				const selected = localStorage.getItem("exchange:currency") ?? "USD";
-				currency.replaceChildren(
-					...codes.map((code) => new Option(code, code, false, code === selected)),
-				);
+				currency.replaceChildren(...codes.map((c) => new Option(c, c, false, c === selected)));
 			})
 			.catch(() => setStatus("Unable to load currencies. Using USD.", true))
 			.finally(loadRates);

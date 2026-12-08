@@ -1,35 +1,14 @@
 import { Buffer } from "node:buffer";
 
+type Vec3 = [number, number, number];
+
 export type CubeLut = {
 	title: string | null;
 	size: number;
-	domainMin: [number, number, number];
-	domainMax: [number, number, number];
-	table: Array<[number, number, number]>;
+	domainMin: Vec3;
+	domainMax: Vec3;
+	table: Vec3[];
 	metadata: string[];
-};
-
-type ColorBlenderValues = {
-	hue: number;
-	chroma: number;
-	brightness: number;
-};
-
-type ColorGradingValues = {
-	hue: number;
-	chroma: number;
-	brightness: number;
-};
-
-type ConvertedProfile = {
-	name: string;
-	saturation: number;
-	toneCurveRaw: number[];
-	toneCurvePoints: Array<[number, number]>;
-	colorBlender: Record<string, ColorBlenderValues>;
-	colorGrading: Record<string, ColorGradingValues>;
-	colorGradingBlending: number;
-	colorGradingBalance: number;
 };
 
 export type ConversionOptions = {
@@ -37,35 +16,13 @@ export type ConversionOptions = {
 	grayWeight?: number;
 };
 
-const OFFSET_NAME = 0x18;
-const OFFSET_SHARPENING = 0x52;
-const OFFSET_CLARITY = 0x5c;
-const OFFSET_MID_RANGE_SHARPENING = 0xf2;
-const OFFSET_SATURATION = 0x142;
-const OFFSET_COLOR_GRADING_HIGHLIGHTS = 0x170;
-const OFFSET_COLOR_GRADING_MIDTONE = 0x174;
-const OFFSET_COLOR_GRADING_SHADOWS = 0x178;
-const OFFSET_COLOR_GRADING_BLENDING = 0x180;
-const OFFSET_COLOR_GRADING_BALANCE = 0x182;
-const OFFSET_TONE_CURVE_POINTS = 0x194;
-const OFFSET_TONE_CURVE_RAW = 0x1cc;
-
-const BANDS = [
-	["red", 0, 0x14c],
-	["orange", 30, 0x14f],
-	["yellow", 60, 0x152],
-	["green", 120, 0x155],
-	["cyan", 180, 0x158],
-	["blue", 240, 0x15b],
-	["purple", 270, 0x15e],
-	["magenta", 300, 0x161],
+const BAND_HUES = [0, 30, 60, 120, 180, 240, 270, 300] as const;
+const GRADING_PROBES = [
+	[0.18, 0x178], // shadows
+	[0.5, 0x174], // midTone
+	[0.82, 0x170], // highlights
 ] as const;
-
-const GRADING_RANGES = [
-	["shadows", 0.18, OFFSET_COLOR_GRADING_SHADOWS],
-	["midTone", 0.5, OFFSET_COLOR_GRADING_MIDTONE],
-	["highlights", 0.82, OFFSET_COLOR_GRADING_HIGHLIGHTS],
-] as const;
+const CURVE_ANCHORS = [0, 24, 48, 80, 128, 176, 224, 255] as const;
 
 const TONECURVE_TEMPLATE_BASE64 =
 	"TkNQAAAAAQAAAAAEMDMxMAAAAgAAAAAUdG9uZWN1cnZlLW5vb3AAAAAAAAAAAAMAAAAAAgAgAAAEAAAAAAIAAAAABQAAAAAC/wEAAAYAAAAAAogEAAAHAAAAAAKCBAAACAAAAAAC/wQAAAkAAAAAAv8EAAAKAAAAAAL/BAAACwAAAAAC/wQAAAwAAAAAAv8AAAANAAAAAAL/AAAADgAAAAAC/wQAAA8AAAAAAv8BAAAQAAAAAAL/AQAAEQAAAAAC/wEAABIAAAAAAv8BAAATAAAAAAL/AQAAFAAAAAACgAEAABUAAAAAAv8KAAAWAAAAAAKEBAAAFwAAAAAC/wQAABgAAAAAAv8EAAAZAAAAAAIBAQAAGgAAAAACAQEAABsAAAAAAgEBAAAcAAAAAAIBAQAAHQAAAAACAQEAAB4AAAAAAoABAAAfAAAAAByAgICAgICAgICAgICAgICAgICAgICAgIABAQEAAAAgAAAAABSAAICAgACAgIAAgIABAQEAsgGAAQAAAAIAAAJCSTAA/wD/AQADAACAgP//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIABAAGAAgACgAMAA4AEAASABQAFgAYABoAHAAeACAAIgAkACYAKAAqACwALgAwADIANAA2ADgAOgA8AD4AQABCAEQARgBIAEoATABOAFAAUgBUAFYAWABaAFwAXgBgAGIAZABmAGgAagBsAG4AcAByAHQAdgB4AHoAfAB+AIAAggCEAIYAiACKAIwAjgCQAJIAlACWAJgAmgCcAJ4AoACiAKQApgCoAKoArACuALAAsgC0ALYAuAC6ALwAvgDAAMIAxADGAMgAygDMAM4A0ADSANQA1gDYANoA3ADeAOAA4gDkAOYA6ADqAOwA7gDwAPIA9AD2APgA+gD8AP4BAAEB/QP9Bf0H/Qn9C/0N/Q/9Ef0T/RX9F/0Z/Rv9Hf0f/SH9I/0l/Sf9Kf0r/S39L/0x/TP9Nf03/Tn9O/09/T/9Qf1D/UX9R/1J/Uv9Tf1P/VH9U/1V/Vf9Wf1b/V39X/1h/WP9Zf1n/Wn9a/1t/W/9cf1z/XX9d/15/Xv9ff1//YH9g/2F/Yf9if2L/Y39j/2R/ZP9lf2X/Zn9m/2d/Z/9of2j/aX9p/2p/av9rf2v/bH9s/21/bf9uf27/b39v/3B/cP9xf3H/cn9y/3N/c/90f3T/dX91/3Z/dv93f3f/eH94/3l/ef96f3r/e397/3x/fP99f33/fn9+/39/f/8AAAAA";
@@ -76,27 +33,20 @@ export function convertCubeToNp3(
 ): { buffer: Uint8Array; filename: string } {
 	const lut = parseCubeLut(input);
 	validateSupport(lut);
-
-	const profile = fitProfile(
-		lut,
-		sanitizeName(options.name || lut.title || "ConvertedLUT"),
-		clamp(options.grayWeight ?? 0.8, 0, 1),
-	);
-	const buffer = serializeProfile(profile);
-
+	const name = sanitizeName(options.name || lut.title || "ConvertedLUT");
 	return {
-		buffer,
-		filename: `${profile.name}.NP3`,
+		buffer: serializeProfile(lut, name, clamp(options.grayWeight ?? 0.8, 0, 1)),
+		filename: `${name}.NP3`,
 	};
 }
 
 function parseCubeLut(input: string): CubeLut {
 	let title: string | null = null;
 	let size: number | null = null;
-	let domainMin: [number, number, number] = [0, 0, 0];
-	let domainMax: [number, number, number] = [1, 1, 1];
+	let domainMin: Vec3 = [0, 0, 0];
+	let domainMax: Vec3 = [1, 1, 1];
 	const metadata: string[] = [];
-	const table: Array<[number, number, number]> = [];
+	const table: Vec3[] = [];
 
 	for (const rawLine of input.split(/\r?\n/u)) {
 		const line = rawLine.trim();
@@ -105,110 +55,55 @@ function parseCubeLut(input: string): CubeLut {
 			metadata.push(line);
 			continue;
 		}
-		if (line.toUpperCase().startsWith("TITLE")) {
+		const upper = line.toUpperCase();
+		if (upper.startsWith("TITLE")) {
 			const match = line.match(/TITLE\s+"(.*)"/iu);
 			title = match?.[1] ?? line.slice(5).trim().replace(/^"|"$/gu, "");
-			continue;
-		}
-		if (line.toUpperCase().startsWith("LUT_1D_SIZE")) {
+		} else if (upper.startsWith("LUT_1D_SIZE")) {
 			throw new Error("Only 3D .cube LUTs are supported.");
-		}
-		if (line.toUpperCase().startsWith("LUT_3D_SIZE")) {
+		} else if (upper.startsWith("LUT_3D_SIZE")) {
 			size = Number.parseInt(line.split(/\s+/u)[1] ?? "", 10);
-			continue;
-		}
-		if (line.toUpperCase().startsWith("DOMAIN_MIN")) {
+		} else if (upper.startsWith("DOMAIN_MIN") || upper.startsWith("DOMAIN_MAX")) {
 			const [, r, g, b] = line.split(/\s+/u);
-			domainMin = [Number(r), Number(g), Number(b)];
-			continue;
-		}
-		if (line.toUpperCase().startsWith("DOMAIN_MAX")) {
-			const [, r, g, b] = line.split(/\s+/u);
-			domainMax = [Number(r), Number(g), Number(b)];
-			continue;
-		}
-
-		const parts = line.split(/\s+/u);
-		if (parts.length === 3) {
-			table.push([Number(parts[0]), Number(parts[1]), Number(parts[2])]);
+			const vec: Vec3 = [Number(r), Number(g), Number(b)];
+			if (upper.startsWith("DOMAIN_MIN")) domainMin = vec;
+			else domainMax = vec;
+		} else {
+			const parts = line.split(/\s+/u);
+			if (parts.length === 3) table.push([Number(parts[0]), Number(parts[1]), Number(parts[2])]);
 		}
 	}
 
-	if (!size || Number.isNaN(size) || size < 2) {
-		throw new Error("Missing or invalid LUT_3D_SIZE.");
-	}
+	if (!size || Number.isNaN(size) || size < 2) throw new Error("Missing or invalid LUT_3D_SIZE.");
 	const expectedSize = size ** 3;
 	if (table.length !== expectedSize) {
 		throw new Error(`Expected ${expectedSize} LUT rows, got ${table.length}.`);
 	}
-
 	return { domainMax, domainMin, metadata, size, table, title };
-}
-
-function metadataError(lut: CubeLut): string | null {
-	const knownMetadata = lut.metadata
-		.filter((line) => {
-			const lowered = line.toLowerCase();
-			return (
-				lowered.startsWith("#inputgamma") ||
-				lowered.startsWith("#outputgamma") ||
-				lowered.startsWith("#imageprofile") ||
-				lowered.startsWith("#colorspace") ||
-				lowered.startsWith("#gamma")
-			);
-		})
-		.join(" ")
-		.toLowerCase();
-	const title = (lut.title ?? "").toLowerCase();
-	const combined = `${knownMetadata} ${title}`;
-
-	if (combined.includes("rec.709") || combined.includes("rec709")) {
-		return "Detected Rec.709 metadata. First version only supports sRGB-like display LUTs.";
-	}
-
-	if (combined.includes("gamma 2.4") || combined.includes("gamma2.4")) {
-		return "Detected gamma 2.4 metadata. First version only supports sRGB-like display LUTs.";
-	}
-
-	if (
-		[" log", "slog", "v-log", "logc", "cineon", "aces", "pq", "hlg", "scene-referred"].some(
-			(keyword) => combined.includes(keyword),
-		)
-	) {
-		return "Detected unsupported log, HDR, ACES, or scene-referred metadata.";
-	}
-
-	return null;
 }
 
 function validateSupport(lut: CubeLut): void {
 	if (lut.domainMin.join(",") !== "0,0,0" || lut.domainMax.join(",") !== "1,1,1") {
 		throw new Error("Only unit-domain LUTs are supported: DOMAIN_MIN 0 0 0 / DOMAIN_MAX 1 1 1.");
 	}
-	const error = metadataError(lut);
-	if (error) throw new Error(error);
-}
+	const knownMetadata = lut.metadata
+		.filter((line) => /^#(inputgamma|outputgamma|imageprofile|colorspace|gamma)/iu.test(line))
+		.join(" ");
+	const combined = `${knownMetadata} ${lut.title ?? ""}`.toLowerCase();
 
-function fitProfile(lut: CubeLut, name: string, grayWeight: number): ConvertedProfile {
-	const toneCurveRaw = fitToneCurveRaw(lut, grayWeight);
-	const toneCurvePoints = pickCurvePoints(toneCurveRaw);
-	const colorBlender = Object.fromEntries(
-		BANDS.map(([bandName, hueDeg]) => [bandName, fitColorBand(lut, hueDeg)]),
-	) as Record<string, ColorBlenderValues>;
-	const colorGrading = Object.fromEntries(
-		GRADING_RANGES.map(([rangeName, probeValue]) => [rangeName, fitGradingRange(lut, probeValue)]),
-	) as Record<string, ColorGradingValues>;
-
-	return {
-		colorBlender,
-		colorGrading,
-		colorGradingBalance: 0,
-		colorGradingBlending: 50,
-		name,
-		saturation: fitGlobalSaturation(lut),
-		toneCurvePoints,
-		toneCurveRaw,
-	};
+	if (/rec\.?709/u.test(combined)) {
+		throw new Error(
+			"Detected Rec.709 metadata. First version only supports sRGB-like display LUTs.",
+		);
+	}
+	if (/gamma ?2\.4/u.test(combined)) {
+		throw new Error(
+			"Detected gamma 2.4 metadata. First version only supports sRGB-like display LUTs.",
+		);
+	}
+	if (/ log|slog|v-log|logc|cineon|aces|pq|hlg|scene-referred/u.test(combined)) {
+		throw new Error("Detected unsupported log, HDR, ACES, or scene-referred metadata.");
+	}
 }
 
 function fitToneCurveRaw(lut: CubeLut, grayWeight: number): number[] {
@@ -221,286 +116,153 @@ function fitToneCurveRaw(lut: CubeLut, grayWeight: number): number[] {
 		if (grayWeight < 1) {
 			value = grayWeight * value + (1 - grayWeight) * ((output[0] + output[1] + output[2]) / 3);
 		}
-		let encoded = Math.round(clamp(value, 0, 1) * 32767);
-		if (encoded < prev) encoded = prev;
-		result.push(encoded);
-		prev = encoded;
+		prev = Math.max(prev, Math.round(clamp(value, 0, 1) * 32767));
+		result.push(prev);
 	}
-	result[result.length - 1] = 32767;
+	result[256] = 32767;
 	return result;
 }
 
-function pickCurvePoints(raw: number[]): Array<[number, number]> {
-	const anchors = [0, 24, 48, 80, 128, 176, 224, 255];
-	const points = anchors.map(
-		(x) => [x, clampInt(Math.round(((raw[x] ?? 32767) / 32767) * 255), 0, 255)] as [number, number],
-	);
-	points[0] = [0, 0];
-	points[points.length - 1] = [255, 255];
-	return points;
-}
-
-function fitColorBand(lut: CubeLut, hueDeg: number): ColorBlenderValues {
-	const hueDeltas: number[] = [];
-	const satDeltas: number[] = [];
-	const valDeltas: number[] = [];
-
+function fitColorBand(lut: CubeLut, hueDeg: number): Vec3 {
+	let hueSum = 0;
+	let satSum = 0;
+	let valSum = 0;
 	for (const sat of [0.35, 0.65, 0.95]) {
 		for (const val of [0.45, 0.7, 0.9]) {
-			const rgb = hsvDegToRgb(hueDeg, sat, val);
-			const output = lutSample(lut, rgb);
-			const [hin, sin, vin] = rgbToHsvDeg(rgb);
-			const [hout, sout, vout] = rgbToHsvDeg(output);
-			hueDeltas.push(shortestHueDelta(hin, hout));
-			satDeltas.push((sout - sin) * 100);
-			valDeltas.push((vout - vin) * 100);
+			const [hout, sout, vout] = rgbToHsv(lutSample(lut, hsvToRgb(hueDeg, sat, val)));
+			hueSum += shortestHueDelta(hueDeg, hout);
+			satSum += (sout - sat) * 100;
+			valSum += (vout - val) * 100;
 		}
 	}
-
-	return {
-		brightness: clampInt(Math.round(average(valDeltas)), -100, 100),
-		chroma: clampInt(Math.round(average(satDeltas)), -100, 100),
-		hue: clampInt(Math.round(average(hueDeltas) / 1.8), -100, 100),
-	};
+	return [
+		clampInt(hueSum / 9 / 1.8, -100, 100),
+		clampInt(satSum / 9, -100, 100),
+		clampInt(valSum / 9, -100, 100),
+	];
 }
 
-function fitGradingRange(lut: CubeLut, probeValue: number): ColorGradingValues {
-	const output = lutSample(lut, [probeValue, probeValue, probeValue]);
-	const [hue, sat] = rgbToHsvDeg(output);
-	const inLuma = luminance([probeValue, probeValue, probeValue]);
-	const outLuma = luminance(output);
-	return {
-		brightness: clampInt(Math.round((outLuma - inLuma) * 100), -100, 100),
-		chroma: sat < 0.015 ? 0 : clampInt(Math.round(sat * 100), -100, 100),
-		hue: sat < 0.015 ? 0 : Math.round(hue) % 360,
-	};
+function fitGradingRange(lut: CubeLut, probe: number): Vec3 {
+	const output = lutSample(lut, [probe, probe, probe]);
+	const [hue, sat] = rgbToHsv(output);
+	return [
+		sat < 0.015 ? 0 : Math.round(hue) % 360,
+		sat < 0.015 ? 0 : clampInt(sat * 100, -100, 100),
+		clampInt((luminance(output) - luminance([probe, probe, probe])) * 100, -100, 100),
+	];
 }
 
 function fitGlobalSaturation(lut: CubeLut): number {
-	const deltas: number[] = [];
-	for (const hueDeg of [0, 30, 60, 120, 180, 240, 270, 300]) {
+	let sum = 0;
+	for (const hueDeg of BAND_HUES) {
 		for (const sat of [0.55, 0.8]) {
-			const rgb = hsvDegToRgb(hueDeg, sat, 0.75);
-			const [, inputSat] = rgbToHsvDeg(rgb);
-			const [, outputSat] = rgbToHsvDeg(lutSample(lut, rgb));
-			deltas.push((outputSat - inputSat) * 100);
+			const [, outputSat] = rgbToHsv(lutSample(lut, hsvToRgb(hueDeg, sat, 0.75)));
+			sum += (outputSat - sat) * 100;
 		}
 	}
-	return clampInt(Math.round(average(deltas) * 0.6), -100, 100);
+	return clampInt((sum / (BAND_HUES.length * 2)) * 0.6, -100, 100);
 }
 
-function serializeProfile(profile: ConvertedProfile): Uint8Array {
+function serializeProfile(lut: CubeLut, name: string, grayWeight: number): Uint8Array {
 	const bytes = Buffer.from(TONECURVE_TEMPLATE_BASE64, "base64");
 	const data = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	writeName(data, profile.name);
-	writeQuarterStep(data, OFFSET_SHARPENING, 2, -3, 9);
-	writeQuarterStep(data, OFFSET_MID_RANGE_SHARPENING, 1, -5, 5);
-	writeQuarterStep(data, OFFSET_CLARITY, 0.5, -5, 5);
-	writeSignedByte(data, OFFSET_SATURATION, profile.saturation, -100, 100);
+	const writeByte = (offset: number, value: number, min: number, max: number, scale = 1) => {
+		data[offset] = clampInt(0x80 + clamp(value, min, max) * scale, 0, 255);
+	};
 
-	for (const [bandName, , offset] of BANDS) {
-		const values = profile.colorBlender[bandName] ?? { brightness: 0, chroma: 0, hue: 0 };
-		writeSignedByte(data, offset, values.hue, -100, 100);
-		writeSignedByte(data, offset + 1, values.chroma, -100, 100);
-		writeSignedByte(data, offset + 2, values.brightness, -100, 100);
+	data.fill(0, 0x18, 0x18 + 19);
+	for (let i = 0; i < name.length; i += 1) data[0x18 + i] = name.charCodeAt(i);
+
+	writeByte(0x52, 2, -3, 9, 4); // sharpening
+	writeByte(0xf2, 1, -5, 5, 4); // mid-range sharpening
+	writeByte(0x5c, 0.5, -5, 5, 4); // clarity
+	writeByte(0x142, fitGlobalSaturation(lut), -100, 100);
+
+	for (const [index, hueDeg] of BAND_HUES.entries()) {
+		const offset = 0x14c + index * 3;
+		const [hue, chroma, brightness] = fitColorBand(lut, hueDeg);
+		writeByte(offset, hue, -100, 100);
+		writeByte(offset + 1, chroma, -100, 100);
+		writeByte(offset + 2, brightness, -100, 100);
 	}
 
-	for (const [rangeName, , offset] of GRADING_RANGES) {
-		writeColorGradingValues(
-			data,
-			offset,
-			profile.colorGrading[rangeName] ?? { brightness: 0, chroma: 0, hue: 0 },
-		);
+	for (const [probe, offset] of GRADING_PROBES) {
+		const [hue, chroma, brightness] = fitGradingRange(lut, probe);
+		const wrappedHue = ((hue % 360) + 360) % 360;
+		data[offset] = 0x80 + (wrappedHue >> 8);
+		data[offset + 1] = wrappedHue & 0xff;
+		writeByte(offset + 2, chroma, -100, 100);
+		writeByte(offset + 3, brightness, -100, 100);
 	}
-	writeSignedByte(data, OFFSET_COLOR_GRADING_BLENDING, profile.colorGradingBlending, 0, 100);
-	writeSignedByte(data, OFFSET_COLOR_GRADING_BALANCE, profile.colorGradingBalance, -100, 100);
-	writeToneCurvePoints(data, profile.toneCurvePoints);
-	writeToneCurveRaw(data, profile.toneCurveRaw);
+
+	writeByte(0x180, 50, 0, 100); // color grading blending
+	writeByte(0x182, 0, -100, 100); // color grading balance
+
+	const toneCurveRaw = fitToneCurveRaw(lut, grayWeight);
+	data.fill(0, 0x194, 0x194 + 41);
+	data[0x194] = CURVE_ANCHORS.length;
+	for (const [index, x] of CURVE_ANCHORS.entries()) {
+		const y =
+			x === 0 || x === 255 ? x : clampInt(((toneCurveRaw[x] ?? 32767) / 32767) * 255, 0, 255);
+		data[0x195 + index * 2] = x;
+		data[0x196 + index * 2] = y;
+	}
+
+	const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+	for (let i = 0; i < 257; i += 1) {
+		view.setUint16(0x1cc + i * 2, clampInt(toneCurveRaw[i] ?? 32767, 0, 32767), false);
+	}
 	return data;
 }
 
-function writeName(buffer: Uint8Array, name: string): void {
-	const safe = sanitizeName(name);
-	for (let i = 0; i < 19; i += 1) buffer[OFFSET_NAME + i] = 0;
-	for (let i = 0; i < safe.length; i += 1) buffer[OFFSET_NAME + i] = safe.charCodeAt(i);
+function lutSample(lut: CubeLut, [r, g, b]: Vec3): Vec3 {
+	const max = lut.size - 1;
+	const [x, y, z] = [clamp(r, 0, 1) * max, clamp(g, 0, 1) * max, clamp(b, 0, 1) * max];
+	const [x0, y0, z0] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+	const [x1, y1, z1] = [Math.min(x0 + 1, max), Math.min(y0 + 1, max), Math.min(z0 + 1, max)];
+	const [tx, ty, tz] = [x - x0, y - y0, z - z0];
+	const at = (ri: number, gi: number, bi: number): Vec3 =>
+		lut.table[ri + lut.size * (gi + lut.size * bi)] ?? [0, 0, 0];
+	const slice = (zi: number, i: 0 | 1 | 2) =>
+		lerp(
+			lerp(at(x0, y0, zi)[i], at(x1, y0, zi)[i], tx),
+			lerp(at(x0, y1, zi)[i], at(x1, y1, zi)[i], tx),
+			ty,
+		);
+	const ch = (i: 0 | 1 | 2) => clamp(lerp(slice(z0, i), slice(z1, i), tz), 0, 1);
+	return [ch(0), ch(1), ch(2)];
 }
 
-function writeQuarterStep(
-	buffer: Uint8Array,
-	offset: number,
-	value: number,
-	min: number,
-	max: number,
-): void {
-	buffer[offset] = clampInt(Math.round(0x80 + clamp(value, min, max) * 4), 0, 255);
-}
-
-function writeSignedByte(
-	buffer: Uint8Array,
-	offset: number,
-	value: number,
-	min: number,
-	max: number,
-): void {
-	buffer[offset] = clampInt(0x80 + clamp(value, min, max), 0, 255);
-}
-
-function writeColorGradingValues(
-	buffer: Uint8Array,
-	offset: number,
-	values: ColorGradingValues,
-): void {
-	const hue = ((values.hue % 360) + 360) % 360;
-	buffer[offset] = 0x80 + (hue >> 8);
-	buffer[offset + 1] = hue & 0xff;
-	writeSignedByte(buffer, offset + 2, values.chroma, -100, 100);
-	writeSignedByte(buffer, offset + 3, values.brightness, -100, 100);
-}
-
-function writeToneCurvePoints(buffer: Uint8Array, points: Array<[number, number]>): void {
-	buffer.fill(0, OFFSET_TONE_CURVE_POINTS, OFFSET_TONE_CURVE_POINTS + 41);
-	buffer[OFFSET_TONE_CURVE_POINTS] = points.length;
-	points.forEach(([x, y], index) => {
-		const base = OFFSET_TONE_CURVE_POINTS + 1 + index * 2;
-		buffer[base] = clampInt(x, 0, 255);
-		buffer[base + 1] = clampInt(y, 0, 255);
-	});
-}
-
-function writeToneCurveRaw(buffer: Uint8Array, raw: number[]): void {
-	const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-	for (let i = 0; i < 257; i += 1) {
-		view.setUint16(OFFSET_TONE_CURVE_RAW + i * 2, clampInt(raw[i] ?? 32767, 0, 32767), false);
-	}
-}
-
-function lutSample(lut: CubeLut, rgb: [number, number, number]): [number, number, number] {
-	const [rMin, gMin, bMin] = lut.domainMin;
-	const [rMax, gMax, bMax] = lut.domainMax;
-	const r = normalizeDomain(rgb[0], rMin, rMax);
-	const g = normalizeDomain(rgb[1], gMin, gMax);
-	const b = normalizeDomain(rgb[2], bMin, bMax);
-
-	const maxIndex = lut.size - 1;
-	const x = clamp(r, 0, 1) * maxIndex;
-	const y = clamp(g, 0, 1) * maxIndex;
-	const z = clamp(b, 0, 1) * maxIndex;
-	const x0 = Math.floor(x);
-	const y0 = Math.floor(y);
-	const z0 = Math.floor(z);
-	const x1 = Math.min(x0 + 1, maxIndex);
-	const y1 = Math.min(y0 + 1, maxIndex);
-	const z1 = Math.min(z0 + 1, maxIndex);
-	const tx = x - x0;
-	const ty = y - y0;
-	const tz = z - z0;
-
-	const c000 = lutAt(lut, x0, y0, z0);
-	const c100 = lutAt(lut, x1, y0, z0);
-	const c010 = lutAt(lut, x0, y1, z0);
-	const c110 = lutAt(lut, x1, y1, z0);
-	const c001 = lutAt(lut, x0, y0, z1);
-	const c101 = lutAt(lut, x1, y0, z1);
-	const c011 = lutAt(lut, x0, y1, z1);
-	const c111 = lutAt(lut, x1, y1, z1);
-
-	const out: number[] = [];
-	for (let i = 0; i < 3; i += 1) {
-		const c00 = lerp(c000[i] ?? 0, c100[i] ?? 0, tx);
-		const c10 = lerp(c010[i] ?? 0, c110[i] ?? 0, tx);
-		const c01 = lerp(c001[i] ?? 0, c101[i] ?? 0, tx);
-		const c11 = lerp(c011[i] ?? 0, c111[i] ?? 0, tx);
-		const c0 = lerp(c00, c10, ty);
-		const c1 = lerp(c01, c11, ty);
-		out.push(clamp(lerp(c0, c1, tz), 0, 1));
-	}
-	return [out[0] ?? 0, out[1] ?? 0, out[2] ?? 0];
-}
-
-function lutAt(lut: CubeLut, r: number, g: number, b: number): [number, number, number] {
-	const index = r + lut.size * (g + lut.size * b);
-	return lut.table[index] ?? [0, 0, 0];
-}
-
-function hsvDegToRgb(h: number, s: number, v: number): [number, number, number] {
-	const [r, g, b] = hsvToRgb((((h % 360) + 360) % 360) / 360, clamp(s, 0, 1), clamp(v, 0, 1));
-	return [r, g, b];
-}
-
-function rgbToHsvDeg(rgb: [number, number, number]): [number, number, number] {
-	const [h, s, v] = rgbToHsv(rgb[0], rgb[1], rgb[2]);
-	return [h * 360, s, v];
-}
-
-function rgbToHsv(r: number, g: number, b: number): [number, number, number] {
+function rgbToHsv([r, g, b]: Vec3): Vec3 {
 	const max = Math.max(r, g, b);
-	const min = Math.min(r, g, b);
-	const delta = max - min;
+	const delta = max - Math.min(r, g, b);
 	let h = 0;
 	if (delta !== 0) {
 		if (max === r) h = ((g - b) / delta) % 6;
 		else if (max === g) h = (b - r) / delta + 2;
 		else h = (r - g) / delta + 4;
-		h /= 6;
-		if (h < 0) h += 1;
+		h *= 60;
+		if (h < 0) h += 360;
 	}
-	const s = max === 0 ? 0 : delta / max;
-	return [h, s, max];
+	return [h, max === 0 ? 0 : delta / max, max];
 }
 
-function hsvToRgb(h: number, s: number, v: number): [number, number, number] {
-	const i = Math.floor(h * 6);
-	const f = h * 6 - i;
-	const p = v * (1 - s);
-	const q = v * (1 - f * s);
-	const t = v * (1 - (1 - f) * s);
-	switch (i % 6) {
-		case 0:
-			return [v, t, p];
-		case 1:
-			return [q, v, p];
-		case 2:
-			return [p, v, t];
-		case 3:
-			return [p, q, v];
-		case 4:
-			return [t, p, v];
-		default:
-			return [v, p, q];
-	}
+function hsvToRgb(hDeg: number, s: number, v: number): Vec3 {
+	const ch = (n: number) => {
+		const k = (n + hDeg / 60) % 6;
+		return v * (1 - s * Math.max(0, Math.min(k, 4 - k, 1)));
+	};
+	return [ch(5), ch(3), ch(1)];
 }
 
 export function shortestHueDelta(from: number, to: number): number {
 	return ((((to - from + 180) % 360) + 360) % 360) - 180;
 }
 
-function luminance(rgb: [number, number, number]): number {
-	return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-}
-
-function lerp(a: number, b: number, t: number): number {
-	return a + (b - a) * t;
-}
-
-function average(values: number[]): number {
-	if (values.length === 0) return 0;
-	return values.reduce((sum, value) => sum + value, 0) / values.length;
-}
-
-function normalizeDomain(value: number, min: number, max: number): number {
-	if (max <= min) throw new Error("Invalid LUT domain.");
-	return (value - min) / (max - min);
-}
-
-function sanitizeName(value: string): string {
-	const sanitized = value.replace(/[^A-Za-z0-9 _-]+/gu, "").trim();
-	return (sanitized || "ConvertedLUT").slice(0, 19);
-}
-
-function clamp(value: number, min: number, max: number): number {
-	return Math.max(min, Math.min(max, value));
-}
-
-function clampInt(value: number, min: number, max: number): number {
-	return Math.max(min, Math.min(max, Math.round(value)));
-}
+const luminance = ([r, g, b]: Vec3) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const sanitizeName = (value: string) =>
+	(value.replace(/[^A-Za-z0-9 _-]+/gu, "").trim() || "ConvertedLUT").slice(0, 19);
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const clampInt = (value: number, min: number, max: number) =>
+	Math.max(min, Math.min(max, Math.round(value)));
