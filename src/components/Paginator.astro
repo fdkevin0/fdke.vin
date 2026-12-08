@@ -1,27 +1,32 @@
 ---
-import type { PaginationLink } from "@/types";
-
 interface Props {
-	nextUrl?: PaginationLink;
-	prevUrl?: PaginationLink;
+	page: number;
+	totalPages: number;
+	hrefForPage: (page: number) => string;
+	prevText?: string;
+	nextText?: string;
 }
 
-const { nextUrl, prevUrl } = Astro.props;
+const {
+	page,
+	totalPages,
+	hrefForPage,
+	prevText = "← Previous Page",
+	nextText = "Next Page →",
+} = Astro.props;
 ---
 
 {
-	(prevUrl || nextUrl) && (
+	totalPages > 1 && (
 		<nav class="mt-8 flex items-center gap-x-4">
-			{prevUrl && (
-				<a class="hover:text-accent me-auto py-2" href={prevUrl.url}>
-					{prevUrl.srLabel && <span class="sr-only">{prevUrl.srLabel}</span>}
-					{prevUrl.text ? prevUrl.text : "Previous"}
+			{page > 1 && (
+				<a class="hover:text-accent me-auto py-2" href={hrefForPage(page - 1)}>
+					{prevText}
 				</a>
 			)}
-			{nextUrl && (
-				<a class="hover:text-accent ms-auto py-2" href={nextUrl.url}>
-					{nextUrl.srLabel && <span class="sr-only">{nextUrl.srLabel}</span>}
-					{nextUrl.text ? nextUrl.text : "Next"}
+			{page < totalPages && (
+				<a class="hover:text-accent ms-auto py-2" href={hrefForPage(page + 1)}>
+					{nextText}
 				</a>
 			)}
 		</nav>

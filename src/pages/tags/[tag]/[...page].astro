@@ -2,85 +2,34 @@
 import { render } from "astro:content";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
-import { getPostsByLang, getTagMeta } from "@/data/post";
+import { getPostsByLang, getTagMeta, paginate } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
-import {
-	getBlogRssPath,
-	getRequestSiteLang,
-	getSiteLangMeta,
-	getSiteLanguageOptions,
-	getSiteUrlWithLang,
-	getTagPath,
-	getTagsIndexPath,
-	hasExplicitSiteLang,
-	SITE_LANGS,
-} from "@/lib/i18n";
-import { collectionDateSort } from "@/utils/date";
+import { getRequestSiteLang, getTagPath, getTagsIndexPath, hasExplicitSiteLang } from "@/lib/i18n";
 
 export const prerender = false;
 
-const pageParam = Astro.params.page;
-if (pageParam !== undefined && !/^\d+$/.test(pageParam)) {
-	return Astro.rewrite("/404");
-}
+const { tag, page: pageParam } = Astro.params;
+if (!tag || (pageParam !== undefined && !/^\d+$/.test(pageParam))) return Astro.rewrite("/404");
+
 const pageNumber = pageParam ? Number.parseInt(pageParam, 10) : 1;
-const { tag } = Astro.params;
-if (!tag) {
-	return Astro.rewrite("/404");
-}
 const blogLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
 const explicitLang = hasExplicitSiteLang(Astro.url);
-const allPosts = (await getPostsByLang(blogLang))
-	.sort(collectionDateSort)
-	.filter((post) => post.data.tags.includes(tag));
-const pageSize = 10;
-const totalPages = Math.max(1, Math.ceil(allPosts.length / pageSize));
-
-if (pageNumber < 1 || pageNumber > totalPages) {
-	return Astro.rewrite("/404");
-}
+const taggedPosts = (await getPostsByLang(blogLang)).filter((post) => post.data.tags.includes(tag));
+const paged = paginate(taggedPosts, pageNumber);
+if (!paged) return Astro.rewrite("/404");
 
 const tagMeta = await getTagMeta(tag);
 const TagContent = tagMeta ? (await render(tagMeta)).Content : null;
-const offset = (pageNumber - 1) * pageSize;
-const pagePosts = allPosts.slice(offset, offset + pageSize);
-const langMeta = getSiteLangMeta(blogLang);
-
-const meta = {
-	blogLanguage: blogLang,
-	blogLanguageOptions: getSiteLanguageOptions(
-		Object.fromEntries(
-			SITE_LANGS.map((lang) => [lang, { href: getSiteUrlWithLang(Astro.url, lang) }]),
-		),
-	).map((option) => ({
-		href: option.href,
-		label: option.meta.label,
-		lang: option.lang,
-	})),
-	description: tagMeta?.data.description ?? `View all posts with the tag - ${tag}`,
-	lang: langMeta.htmlLang,
-	ogLocale: langMeta.ogLocale,
-	rssHref: getBlogRssPath(blogLang, explicitLang),
-	title: tagMeta?.data.title ?? `Posts about ${tag}`,
-};
-
-const paginationProps = {
-	...(pageNumber > 1 && {
-		prevUrl: {
-			text: "← Previous Tags",
-			url: getTagPath(tag, blogLang, pageNumber - 1, explicitLang),
-		},
-	}),
-	...(pageNumber < totalPages && {
-		nextUrl: {
-			text: "Next Tags →",
-			url: getTagPath(tag, blogLang, pageNumber + 1, explicitLang),
-		},
-	}),
-};
 ---
 
-<PageLayout meta={meta}>
+<PageLayout
+	meta={{
+		blogLanguage: blogLang,
+		description: tagMeta?.data.description ?? `View all posts with the tag - ${tag}`,
+		showLanguageSwitcher: true,
+		title: tagMeta?.data.title ?? `Posts about ${tag}`,
+	}}
+>
 	<nav class="mb-8" aria-label="Breadcrumbs">
 		<ul class="flex items-center">
 			<li class="flex items-center">
@@ -97,12 +46,18 @@ const paginationProps = {
 	</div>
 	<ul class="space-y-4">
 		{
-			pagePosts.map((p) => (
+			paged.items.map((p) => (
 				<li class="grid gap-1 sm:grid-cols-[auto_1fr]">
 					<PostPreview as="h2" explicitLanguage={explicitLang} post={p} />
 				</li>
 			))
 		}
 	</ul>
-	<Pagination {...paginationProps} />
+	<Pagination
+		page={pageNumber}
+		totalPages={paged.totalPages}
+		hrefForPage={(p) => getTagPath(tag, blogLang, p, explicitLang)}
+		prevText="← Previous Tags"
+		nextText="Next Tags →"
+	/>
 </PageLayout>

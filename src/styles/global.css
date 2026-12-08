@@ -1,30 +1,26 @@
-/* would like to ignore ./src/pages/og-image/[slug].png.ts */
 @import "tailwindcss";
-/* config for tailwindcss-typography plugin */
-@config "../../tailwind.config.ts";
+@plugin "@tailwindcss/typography";
 
-/* use a selector-based strategy for dark mode */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* you could refactor below to use light-dark(), depending on your target audience */
 @theme {
-	--color-global-bg: oklch(98.48% 0 0);
-	--color-global-text: oklch(26.99% 0.0096 235.05);
-	--color-link: oklch(55.44% 0.0431 185.69);
-	--color-accent: oklch(55.27% 0.195 19.06);
-	--color-accent-2: oklch(18.15% 0 0);
-	--color-quote: oklch(55.27% 0.195 19.06);
-	--color-surface: oklch(100% 0 0);
-	--color-surface-hover: oklch(95.5% 0 0);
-	--color-border: oklch(86% 0.004 248);
-	--color-border-strong: oklch(72% 0.006 248);
-	--color-muted: oklch(48% 0.008 240);
-	--color-danger: oklch(50% 0.19 25);
-	--color-danger-border: oklch(78% 0.1 25);
-	--color-danger-bg: oklch(96.5% 0.025 25);
-	--color-success: oklch(45% 0.13 155);
-	--color-success-border: oklch(78% 0.09 155);
-	--color-success-bg: oklch(96.5% 0.025 155);
+	--color-global-bg: light-dark(oklch(98.48% 0 0), oklch(23.64% 0.0045 248));
+	--color-global-text: light-dark(oklch(26.99% 0.0096 235.05), oklch(83.54% 0 264));
+	--color-link: light-dark(oklch(55.44% 0.0431 185.69), oklch(70.44% 0.1133 349));
+	--color-accent: light-dark(oklch(55.27% 0.195 19.06), oklch(70.91% 0.1415 163.7));
+	--color-accent-2: light-dark(oklch(18.15% 0 0), oklch(94.66% 0 0));
+	--color-quote: light-dark(oklch(55.27% 0.195 19.06), oklch(94.8% 0.106 136.49));
+	--color-surface: light-dark(oklch(100% 0 0), oklch(27.5% 0.005 248));
+	--color-surface-hover: light-dark(oklch(95.5% 0 0), oklch(32% 0.006 248));
+	--color-border: light-dark(oklch(86% 0.004 248), oklch(36% 0.006 248));
+	--color-border-strong: light-dark(oklch(72% 0.006 248), oklch(48% 0.008 248));
+	--color-muted: light-dark(oklch(48% 0.008 240), oklch(68% 0.005 250));
+	--color-danger: light-dark(oklch(50% 0.19 25), oklch(74% 0.15 22));
+	--color-danger-border: light-dark(oklch(78% 0.1 25), oklch(46% 0.13 22));
+	--color-danger-bg: light-dark(oklch(96.5% 0.025 25), oklch(27% 0.055 22));
+	--color-success: light-dark(oklch(45% 0.13 155), oklch(75% 0.13 160));
+	--color-success-border: light-dark(oklch(78% 0.09 155), oklch(45% 0.1 160));
+	--color-success-bg: light-dark(oklch(96.5% 0.025 155), oklch(27% 0.045 160));
 }
 
 @layer base {
@@ -32,47 +28,23 @@
 		color-scheme: light dark;
 		accent-color: var(--color-accent);
 		scrollbar-gutter: stable;
-
 		&[data-theme="light"] {
 			color-scheme: light;
 		}
-
 		&[data-theme="dark"] {
 			color-scheme: dark;
-			--color-global-bg: oklch(23.64% 0.0045 248);
-			--color-global-text: oklch(83.54% 0 264);
-			--color-link: oklch(70.44% 0.1133 349);
-			--color-accent: oklch(70.91% 0.1415 163.7);
-			--color-accent-2: oklch(94.66% 0 0);
-			--color-quote: oklch(94.8% 0.106 136.49);
-			--color-surface: oklch(27.5% 0.005 248);
-			--color-surface-hover: oklch(32% 0.006 248);
-			--color-border: oklch(36% 0.006 248);
-			--color-border-strong: oklch(48% 0.008 248);
-			--color-muted: oklch(68% 0.005 250);
-			--color-danger: oklch(74% 0.15 22);
-			--color-danger-border: oklch(46% 0.13 22);
-			--color-danger-bg: oklch(27% 0.055 22);
-			--color-success: oklch(75% 0.13 160);
-			--color-success-border: oklch(45% 0.1 160);
-			--color-success-bg: oklch(27% 0.045 160);
 		}
 	}
-
 	:focus-visible {
 		outline: 2px solid var(--color-accent);
 		outline-offset: 2px;
 	}
-
 	:target {
 		scroll-margin-block: 5ex;
 	}
-
 	@view-transition {
 		navigation: auto;
 	}
-
-	/* Astro image responsive styles, modified from -> https://docs.astro.build/en/guides/images/#responsive-image-styles */
 	:where([data-astro-image]) {
 		object-fit: var(--fit);
 		object-position: var(--pos);
@@ -89,142 +61,73 @@
 	.cactus-link {
 		@apply hover:decoration-link underline underline-offset-2 hover:decoration-2;
 	}
-
 	.title {
 		@apply text-accent-2 text-2xl font-semibold;
 	}
-
-	/* Tool controls use the same palette as the rest of Cactus. */
 	.tool-workbench {
 		--tool-muted: color-mix(in oklab, var(--color-global-text) 75%, var(--color-global-bg));
 		--tool-line: color-mix(in oklab, var(--color-global-text) 20%, var(--color-global-bg));
 	}
-
 	.tool-kicker,
 	.tool-source,
 	.tool-note {
-		color: var(--tool-muted);
-		font-size: 0.75rem;
-		line-height: 1.6;
+		@apply text-xs leading-relaxed text-[var(--tool-muted)];
 	}
-
 	.tool-lede {
-		color: var(--tool-muted);
-		line-height: 1.7;
+		@apply leading-relaxed text-[var(--tool-muted)];
 	}
-
+	.tool-status {
+		@apply text-[var(--tool-muted)];
+	}
+	.tool-status--danger {
+		@apply border-danger-border bg-danger-bg text-danger border;
+	}
 	.tool-panel {
-		min-width: 0;
-		border-top: 1px solid var(--tool-line);
-		padding-top: 1.5rem;
+		@apply min-w-0 border-t border-[var(--tool-line)] pt-6;
 	}
-
 	.tool-panel-head {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 0.5rem 1rem;
+		@apply flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2;
 	}
-
 	.tool-panel-title {
 		@apply text-accent-2 text-lg font-semibold;
 	}
-
 	.tool-rows > * + * {
-		border-top: 1px solid var(--tool-line);
+		@apply border-t border-[var(--tool-line)];
 	}
-
 	.tool-row {
-		display: grid;
-		grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr);
-		gap: 0.25rem 1rem;
-		padding: 0.5rem 0;
+		@apply grid grid-cols-[minmax(5.5rem,8rem)_minmax(0,1fr)] gap-x-4 gap-y-1 py-2;
 	}
-
-	.tool-row > dt,
+	.tool-row > dt {
+		@apply text-sm text-[var(--tool-muted)];
+	}
 	.tool-field-label {
-		color: var(--tool-muted);
-		font-size: 0.875rem;
+		@apply block text-sm text-[var(--tool-muted)];
 	}
-
-	.tool-field-label {
-		display: block;
-	}
-
 	.tool-row > dd {
-		font-variant-numeric: tabular-nums;
-		overflow-wrap: anywhere;
+		@apply [overflow-wrap:anywhere] tabular-nums;
 	}
-
 	.tool-input,
 	.tool-select {
-		width: 100%;
-		border: 1px solid var(--tool-line);
-		border-radius: 4px;
-		background-color: var(--color-global-bg);
-		color: inherit;
-		padding: 0.625rem 0.75rem;
+		@apply bg-global-bg w-full rounded border border-[var(--tool-line)] px-3 py-2.5 text-inherit;
 	}
-
 	.tool-button {
-		border: 1px solid var(--tool-line);
-		border-radius: 4px;
-		padding: 0.625rem 0.875rem;
-		touch-action: manipulation;
+		@apply hover:border-accent hover:text-accent touch-manipulation rounded border border-[var(--tool-line)] px-3.5 py-2.5 disabled:cursor-not-allowed disabled:opacity-60;
 	}
-
-	.tool-button:hover,
-	.tool-copy:hover {
-		border-color: var(--color-accent);
-		color: var(--color-accent);
-	}
-
-	.tool-button:disabled {
-		cursor: not-allowed;
-		opacity: 0.6;
-	}
-
 	.tool-button-primary {
-		border-color: var(--color-accent);
-		color: var(--color-accent);
+		@apply border-accent text-accent;
 	}
-
 	.tool-copy {
-		display: inline-flex;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		width: 1.75rem;
-		height: 1.75rem;
-		border: 1px solid var(--tool-line);
-		border-radius: 4px;
-		color: var(--tool-muted);
-		touch-action: manipulation;
+		@apply hover:border-accent hover:text-accent data-[copied="true"]:text-accent inline-flex size-7 flex-none touch-manipulation items-center justify-center rounded border border-[var(--tool-line)] text-[var(--tool-muted)];
+		& svg {
+			@apply size-3.5;
+		}
 	}
-
-	.tool-copy svg {
-		width: 0.9rem;
-		height: 0.9rem;
-	}
-
-	.tool-copy[data-copied="true"] {
-		color: var(--color-accent);
-	}
-
 	.tool-readout {
-		@apply text-accent-2 text-xl font-semibold tabular-nums;
-		overflow-wrap: anywhere;
+		@apply text-accent-2 text-xl font-semibold [overflow-wrap:anywhere] tabular-nums;
 	}
-
-	.tool-status {
-		color: var(--tool-muted);
-	}
-
-	.tool-status--danger {
-		border: 1px solid var(--color-danger-border);
-		background-color: var(--color-danger-bg);
-		color: var(--color-danger);
+	.prose-sm :where(code) {
+		font-size: var(--text-sm);
+		font-weight: 400;
 	}
 }
 
@@ -238,4 +141,57 @@
 	--tw-prose-links: var(--color-global-text);
 	--tw-prose-quotes: var(--color-quote);
 	--tw-prose-th-borders: var(--color-border-strong);
+
+	& :where(a) {
+		text-underline-offset: 2px;
+	}
+	& :where(blockquote, tbody tr, thead) {
+		border-width: 0;
+	}
+	& :where(code) {
+		border: 1px dotted var(--color-border-strong);
+		border-radius: 2px;
+	}
+	& :where(kbd):where([data-theme="dark"], [data-theme="dark"] *) {
+		background: var(--color-global-text);
+	}
+	& :where(hr) {
+		border-top-style: dashed;
+	}
+	& :where(strong, thead th) {
+		font-weight: 700;
+	}
+	& :where(sup) {
+		margin-inline-start: calc(var(--spacing) * 0.5);
+	}
+	& :where(sup a)::before {
+		content: "[";
+	}
+	& :where(sup a)::after {
+		content: "]";
+	}
+	& :where(tfoot) {
+		border-top: 1px dashed var(--color-border-strong);
+	}
+	& :where(thead th) {
+		border-bottom: 1px dashed var(--color-border-strong);
+	}
+	& :where(th, td)[align="center"] {
+		text-align: center;
+	}
+	& :where(th, td)[align="right"] {
+		text-align: right;
+	}
+	& :where(th, td)[align="left"] {
+		text-align: left;
+	}
+	@media (hover: hover) {
+		& :where(a):hover {
+			text-decoration-color: var(--color-link);
+			text-decoration-thickness: 2px;
+		}
+		& :where(sup a):hover {
+			color: var(--color-link);
+		}
+	}
 }

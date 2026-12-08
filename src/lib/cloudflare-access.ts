@@ -9,12 +9,8 @@ export interface CloudflareAccessUser {
 }
 
 /**
- * The Access claims this app reads, kept loose so the debug view at
- * `/tools/access` can still show everything Cloudflare sent.
- *
- * Parsed rather than cast: a service-token JWT carries `common_name` and no
- * `email`, and a bare `as string` let that `undefined` travel all the way into
- * a D1 `bind()` before anything noticed.
+ * Loose object so `/tools/access` can still inspect all Cloudflare claims, while
+ * requiring `email` to reject service-token JWTs (which only carry `common_name`).
  */
 const accessClaimsSchema = z.looseObject({
 	email: z.email(),
@@ -35,53 +31,46 @@ export interface VerifiedAccessToken {
 	claims: CloudflareAccessClaims;
 }
 
-export function parseAudienceList(value: string | string[]): string[] {
-	return typeof value === "string"
+export const parseAudienceList = (value: string | string[]): string[] =>
+	typeof value === "string"
 		? value
 				.split(",")
-				.map((entry) => entry.trim())
+				.map((s) => s.trim())
 				.filter(Boolean)
 		: value;
-}
 
-export function getLocalMockUser(): CloudflareAccessUser {
-	return {
-		email: "local-dev@example.com",
-		name: "Local Developer",
-		uid: "local-dev-uid",
-		common_name: "local-dev",
-	};
-}
+export const getLocalMockUser = (): CloudflareAccessUser => ({
+	email: "local-dev@example.com",
+	name: "Local Developer",
+	uid: "local-dev-uid",
+	common_name: "local-dev",
+});
 
-/**
- * jose caches the fetched key set inside the object `createRemoteJWKSet`
- * returns, so building one per request meant a subrequest to the Access certs
- * endpoint on every authenticated hit. A Worker isolate serves many requests,
- * so hoisting the set here collapses that to roughly one fetch per isolate.
- */
-const jwksByTeamDomain = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+// Hoist remote JWK sets to isolate scope so jose caches certs across requests.
+type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
+const jwksByTeamDomain = new Map<string, RemoteJwks>();
 
-function getJwks(teamDomain: string): ReturnType<typeof createRemoteJWKSet> {
-	let jwks = jwksByTeamDomain.get(teamDomain);
-	if (!jwks) {
-		jwks = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`), {
-			cacheMaxAge: 6 * 60 * 60 * 1000,
-			cooldownDuration: 30_000,
-			// Without a timeout a stalled certs endpoint hangs every protected request.
-			timeoutDuration: 5_000,
-		});
-		jwksByTeamDomain.set(teamDomain, jwks);
-	}
-
+function getJwks(teamDomain: string): RemoteJwks {
+	const cached = jwksByTeamDomain.get(teamDomain);
+	if (cached) return cached;
+	const jwks = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`), {
+		cacheMaxAge: 6 * 60 * 60 * 1000,
+		cooldownDuration: 30_000,
+		timeoutDuration: 5_000,
+	});
+	jwksByTeamDomain.set(teamDomain, jwks);
 	return jwks;
 }
 
-export async function verifyCloudflareAccessToken(options: {
+export async function verifyCloudflareAccessToken({
+	token,
+	teamDomain,
+	policyAud,
+}: {
 	token: string;
 	teamDomain: string;
 	policyAud: string | string[];
 }): Promise<VerifiedAccessToken> {
-	const { token, teamDomain, policyAud } = options;
 	const { payload } = await jwtVerify(token, getJwks(teamDomain), {
 		issuer: teamDomain,
 		audience: parseAudienceList(policyAud),
@@ -90,11 +79,7 @@ export async function verifyCloudflareAccessToken(options: {
 	});
 
 	const claims = accessClaimsSchema.parse(payload);
-
-	// `type` is Cloudflare's own claim, so jose cannot check it for us. Access
-	// issues `app` tokens for an application and `org` tokens for the login
-	// session itself; only the former authorizes a request here. A missing
-	// claim is an older token that predates it, which stays acceptable.
+	// Reject `org` login-session tokens; only `app` (or legacy untyped) tokens authorize requests.
 	if (claims.type && claims.type !== "app") {
 		throw new Error(`Unexpected Cloudflare Access token type: ${claims.type}`);
 	}

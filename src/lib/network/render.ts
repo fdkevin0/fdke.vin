@@ -4,177 +4,108 @@ import type { IpProfile } from "@/lib/network/profile";
 
 export type ResponseFormat = "text" | "json" | "html";
 
-const FORMAT_BY_MEDIA_TYPE: Record<string, ResponseFormat> = {
+const FORMAT_BY_MEDIA: Record<string, ResponseFormat> = {
 	"text/plain": "text",
 	"text/html": "html",
 	"application/json": "json",
 };
+const COUNTRY_CODE = /^[A-Za-z]{2}$/;
+const regionNames = new Intl.DisplayNames(["en"], { type: "region" });
 
-const AVAILABLE_MEDIA_TYPES = Object.keys(FORMAT_BY_MEDIA_TYPE);
+type Row = [string, string | null | undefined];
+const presentRows = (rows: Row[]) =>
+	rows.filter((row): row is [string, string] => row[1] != null && row[1] !== "");
+const formatAsn = (asn: number | null, name: string | null) =>
+	asn === null ? name : name ? `AS${asn} ${name}` : `AS${asn}`;
+const profileParts = (p: IpProfile) =>
+	[p.asn === null ? null : `AS${p.asn}`, p.asnName, p.country].filter((v): v is string =>
+		Boolean(v),
+	);
+
+function detailRows(address: Connection | IpProfile, includeColo = false): [string, string][] {
+	const conn = "colo" in address ? address : null;
+	const prof = "detail" in address ? address : null;
+	const detail = prof?.detail;
+	return presentRows([
+		["Timezone", conn?.timezone],
+		["ASN", formatAsn(address.asn, conn?.asOrganization ?? prof?.asnName ?? null)],
+		["Org", prof?.asnOrgName],
+		...(includeColo ? ([["Colo", conn?.colo]] as Row[]) : []),
+		["Protocol", conn?.httpProtocol],
+		["TLS", conn?.tlsVersion],
+		["RTT", conn?.clientTcpRttMs != null ? `${conn.clientTcpRttMs} ms` : null],
+		["Registry", detail?.registry],
+		["Website", detail?.website],
+		["Est. users", detail?.estimatedUsers?.toLocaleString("en-US")],
+		["Related", detail?.relatedAsns.map((e) => `AS${e.asn}`).join(", ")],
+	]);
+}
+
+function renderTable(
+	address: Connection | IpProfile,
+	location: string | null,
+	includeColo: boolean,
+) {
+	const rows = presentRows([
+		["IP", address.ip],
+		["Version", address.ipVersion ? `IPv${address.ipVersion}` : null],
+		["Location", location],
+		...detailRows(address, includeColo),
+	]);
+	if (rows.length === 0) return "";
+	const width = Math.max(...rows.map(([label]) => label.length));
+	return `${rows.map(([label, value]) => `${label.padEnd(width)}  ${value}`).join("\n")}\n`;
+}
 
 /** One address card for live connections and Radar profiles; absent fields stay absent. */
 export function addressView(address: Connection | IpProfile) {
-	const connection = "colo" in address ? address : null;
-	const profile = "detail" in address ? address : null;
-	const detail = profile?.detail;
-	const location = [
-		connection?.city,
-		connection?.region,
-		profile?.countryName ?? countryName(address.country),
-	]
+	const conn = "colo" in address ? address : null;
+	const prof = "detail" in address ? address : null;
+	const loc = [conn?.city, conn?.region, prof?.countryName ?? countryName(address.country)]
 		.filter(Boolean)
 		.join(", ");
 	const identity = [
 		address.ipVersion ? `IPv${address.ipVersion}` : null,
-		location ? [countryFlag(address.country), location].filter(Boolean).join(" ") : null,
-		connection?.colo ? `via ${connection.colo}` : null,
+		loc ? [countryFlag(address.country), loc].filter(Boolean).join(" ") : null,
+		conn?.colo ? `via ${conn.colo}` : null,
 	]
 		.filter(Boolean)
 		.join(" · ");
-	const rows: [string, string | null | undefined][] = [
-		["Timezone", connection?.timezone],
-		["ASN", formatAsn(address.asn, connection?.asOrganization ?? profile?.asnName ?? null)],
-		["Org", profile?.asnOrgName],
-		["Protocol", connection?.httpProtocol],
-		["TLS", connection?.tlsVersion],
-		["RTT", connection?.clientTcpRttMs != null ? `${connection.clientTcpRttMs} ms` : null],
-		["Registry", detail?.registry],
-		["Website", detail?.website],
-		["Est. users", detail?.estimatedUsers?.toLocaleString("en-US")],
-		["Related", detail?.relatedAsns.map((entry) => `AS${entry.asn}`).join(", ")],
-	];
-	return {
-		ip: address.ip,
-		identity,
-		rows: rows.filter((row): row is [string, string] => row[1] != null && row[1] !== ""),
-	};
+	return { ip: address.ip, identity, rows: detailRows(address) };
 }
 
-/**
- * Pick a representation from the request alone.
- *
- * Negotiation is driven by `Accept`, not by sniffing `User-Agent`: browsers
- * send `text/html`, `curl` sends `*​/*`, and anything scripted that wants JSON
- * can say so. `?format=` overrides, because a browser address bar cannot set
- * headers.
- */
+/** Negotiate format from `?format=` override or `Accept` header (never User-Agent). */
 export function negotiateFormat(url: URL, headers: Headers): ResponseFormat {
-	const requested = url.searchParams.get("format")?.toLowerCase();
-	if (requested === "json" || requested === "text" || requested === "html") return requested;
-
+	const req = url.searchParams.get("format")?.toLowerCase();
+	if (req === "json" || req === "text" || req === "html") return req;
 	const accept = headers.get("Accept");
-	if (!accept) return "text";
-
-	const matched = new Negotiator({ headers: { accept } }).mediaType(AVAILABLE_MEDIA_TYPES);
-	return (matched && FORMAT_BY_MEDIA_TYPE[matched]) || "text";
+	const matched = accept
+		? new Negotiator({ headers: { accept } }).mediaType(Object.keys(FORMAT_BY_MEDIA))
+		: undefined;
+	return (matched && FORMAT_BY_MEDIA[matched]) || "text";
 }
 
-export function wantsDetail(url: URL): boolean {
-	const value = url.searchParams.get("detail");
-	return value !== null && value !== "0" && value !== "false";
-}
+export const wantsDetail = (url: URL) =>
+	!["0", "false", null].includes(url.searchParams.get("detail"));
+export const renderConnectionLine = (c: Connection) => `${c.ip}\n`;
+export const renderConnectionTable = (c: Connection) =>
+	renderTable(c, [c.city, c.region, c.country].filter(Boolean).join(", ") || null, true);
+export const renderProfileLine = (p: IpProfile) => `${[p.ip, ...profileParts(p)].join("  ")}\n`;
+export const renderProfileTable = (p: IpProfile) =>
+	renderTable(p, [p.country, p.countryName].filter(Boolean).join(" ") || null, false);
 
-/**
- * The bare-address form: one line, no label, no trailing whitespace beyond the
- * newline, so `IP=$(curl -s ip.fdke.vin)` yields exactly the address.
- */
-export function renderConnectionLine(connection: Connection): string {
-	return `${connection.ip}\n`;
-}
-
-export function renderConnectionTable(connection: Connection): string {
-	const location = [connection.city, connection.region, connection.country]
-		.filter(Boolean)
-		.join(", ");
-
-	return formatTable([
-		["IP", connection.ip],
-		["Version", connection.ipVersion ? `IPv${connection.ipVersion}` : null],
-		["Location", location || null],
-		["Timezone", connection.timezone],
-		["ASN", formatAsn(connection.asn, connection.asOrganization)],
-		["Colo", connection.colo],
-		["Protocol", connection.httpProtocol],
-		["TLS", connection.tlsVersion],
-		["RTT", connection.clientTcpRttMs === null ? null : `${connection.clientTcpRttMs} ms`],
-	]);
-}
-
-/** The compact lookup form: address, AS, country, on one line. */
-export function renderProfileLine(profile: IpProfile): string {
-	const parts = [
-		profile.ip,
-		profile.asn === null ? null : `AS${profile.asn}`,
-		profile.asnName,
-		profile.country,
-	].filter((part): part is string => Boolean(part));
-
-	return `${parts.join("  ")}\n`;
-}
-
-export function renderProfileTable(profile: IpProfile): string {
-	const rows: [string, string | null][] = [
-		["IP", profile.ip],
-		["Version", `IPv${profile.ipVersion}`],
-		["Location", formatCountry(profile.country, profile.countryName)],
-		["ASN", formatAsn(profile.asn, profile.asnName)],
-		["Org", profile.asnOrgName],
-	];
-
-	if (profile.detail) {
-		rows.push(
-			["Registry", profile.detail.registry],
-			["Website", profile.detail.website],
-			[
-				"Est. users",
-				profile.detail.estimatedUsers === null
-					? null
-					: profile.detail.estimatedUsers.toLocaleString("en-US"),
-			],
-			[
-				"Related",
-				profile.detail.relatedAsns.length === 0
-					? null
-					: profile.detail.relatedAsns.map((entry) => `AS${entry.asn}`).join(", "),
-			],
-		);
-	}
-
-	return formatTable(rows);
-}
-
-/**
- * A hostname answer leads with the resolution, because that is the part the
- * caller cannot get anywhere else in one command, then profiles each address.
- */
-export function renderHostnameText(
-	hostname: string,
-	profiles: IpProfile[],
-	detail: boolean,
-): string {
+export function renderHostnameText(hostname: string, profiles: IpProfile[], detail: boolean) {
 	if (profiles.length === 0) return `${hostname} → no A or AAAA records\n`;
-
-	const addresses = profiles.map((profile) => profile.ip);
-	const indent = " ".repeat(hostname.length + 3);
-	const header = addresses
-		.map((address, index) => (index === 0 ? `${hostname} → ${address}` : `${indent}${address}`))
+	const pad = " ".repeat(hostname.length + 3);
+	const head = profiles.map((p, i) => `${i ? pad : `${hostname} → `}${p.ip}`).join("\n");
+	const body = profiles
+		.map((p) => {
+			if (detail) return renderProfileTable(p);
+			const parts = profileParts(p);
+			return parts.length ? `  ${parts.join("  ")}\n` : "  (no Radar data)\n";
+		})
 		.join("\n");
-
-	const bodies = profiles
-		.map((profile) => (detail ? renderProfileTable(profile) : renderProfileSummaryLine(profile)))
-		.join("\n");
-
-	return `${header}\n${bodies}`;
-}
-
-function renderProfileSummaryLine(profile: IpProfile): string {
-	const parts = [
-		profile.asn === null ? null : `AS${profile.asn}`,
-		profile.asnName,
-		profile.country,
-	].filter((part): part is string => Boolean(part));
-
-	return parts.length === 0 ? "  (no Radar data)\n" : `  ${parts.join("  ")}\n`;
+	return `${head}\n${body}`;
 }
 
 export const USAGE = `ip.fdke.vin — what the internet sees
@@ -189,37 +120,9 @@ export const USAGE = `ip.fdke.vin — what the internet sees
 Add ?format=json to any of the above.
 `;
 
-function formatAsn(asn: number | null, name: string | null): string | null {
-	if (asn === null) return name;
-	return name ? `AS${asn} ${name}` : `AS${asn}`;
-}
-
-function formatCountry(code: string | null, name: string | null): string | null {
-	if (!code) return name;
-	return name ? `${code} ${name}` : code;
-}
-
-const COUNTRY_CODE = /^[A-Za-z]{2}$/;
-
-/** "GB" → "United Kingdom". Cloudflare hands back the ISO code; a reader wants the name. */
-export function countryName(code: string | null): string | null {
-	if (!code || !COUNTRY_CODE.test(code)) return code;
-	return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
-}
-
-/** "GB" → 🇬🇧, via the regional-indicator trick — no flag asset to ship or cache. */
-export function countryFlag(code: string | null): string {
-	if (!code || !COUNTRY_CODE.test(code)) return "";
-	return String.fromCodePoint(
-		...[...code.toUpperCase()].map((char) => 127397 + char.charCodeAt(0)),
-	);
-}
-
-/** Left-aligned label column, sized to the widest label present. */
-function formatTable(rows: [string, string | null][]): string {
-	const present = rows.filter((row): row is [string, string] => row[1] !== null && row[1] !== "");
-	if (present.length === 0) return "";
-
-	const width = Math.max(...present.map(([label]) => label.length));
-	return `${present.map(([label, value]) => `${label.padEnd(width)}  ${value}`).join("\n")}\n`;
-}
+export const countryName = (code: string | null): string | null =>
+	!code || !COUNTRY_CODE.test(code) ? code : (regionNames.of(code) ?? code);
+export const countryFlag = (code: string | null): string =>
+	!code || !COUNTRY_CODE.test(code)
+		? ""
+		: String.fromCodePoint(...[...code.toUpperCase()].map((c) => 127397 + c.charCodeAt(0)));

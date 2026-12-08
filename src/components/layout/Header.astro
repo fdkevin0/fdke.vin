@@ -1,32 +1,15 @@
 ---
 import Search from "@/components/Search.astro";
 import ThemeToggle from "@/components/ThemeToggle.astro";
-import { getSiteLangMeta, type SiteLang } from "@/lib/i18n";
-import { menuLinks } from "@/site.config";
-import { siteConfig } from "../../site.config";
+import { getSiteLangMeta, getSiteUrlWithLang, SITE_LANGS, type SiteLang } from "@/lib/i18n";
+import { menuLinks, siteConfig } from "@/site.config";
 
 export interface Props {
 	blogLanguage?: SiteLang;
-	blogLanguageOptions?:
-		| Array<{
-				disabled?: boolean;
-				href?: string | undefined;
-				lang: string;
-				label: string;
-		  }>
-		| undefined;
+	showLanguageSwitcher?: boolean | undefined;
 }
 
-const { blogLanguage = "en", blogLanguageOptions } = Astro.props as Props;
-const normalizedLanguageOptions = blogLanguageOptions as
-	| Array<{
-			disabled?: boolean;
-			href?: string;
-			lang: string;
-			label: string;
-	  }>
-	| undefined;
-const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
+const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 ---
 
 <header class="group relative mb-28 flex items-center sm:ps-18" id="main-header">
@@ -55,138 +38,83 @@ const currentLanguageLabel = getSiteLangMeta(blogLanguage).label;
 			id="navigation-menu"
 		>
 			{
-				menuLinks.map((link) => (
-					<a
-						aria-current={Astro.url.pathname === link.path ? "page" : false}
-						class="text-accent px-2 py-4 font-semibold sm:px-4 sm:py-0 sm:underline-offset-2 sm:hover:underline"
-						data-blog-link={link.path === "/posts/" ? true : undefined}
-						href={link.path}
-						target={link.path.startsWith("http") ? "_blank" : undefined}
-						rel={link.path.startsWith("http") ? "noopener noreferrer" : undefined}
-					>
-						{link.title}
-					</a>
-				))
+				menuLinks.map((link) => {
+					const ext = link.path.startsWith("http");
+					return (
+						<a
+							aria-current={Astro.url.pathname === link.path ? "page" : false}
+							class="text-accent px-2 py-4 font-semibold sm:px-4 sm:py-0 sm:underline-offset-2 sm:hover:underline"
+							href={link.path}
+							target={ext ? "_blank" : undefined}
+							rel={ext ? "noopener noreferrer" : undefined}
+						>
+							{link.title}
+						</a>
+					);
+				})
 			}
 		</nav>
 	</div>
 	<div class="ms-auto me-3 flex flex-col items-end gap-2">
-		<div class="flex items-center">
-			<Search />
-			<ThemeToggle />
-		</div>
+		<div class="flex items-center"><Search /><ThemeToggle /></div>
 		{
-			normalizedLanguageOptions && normalizedLanguageOptions.length > 0 && (
-				<language-switcher>
-					<details class="relative">
-						<summary class="hover:text-accent cursor-pointer list-none rounded border border-zinc-300 px-2 py-1 text-xs font-semibold dark:border-zinc-700">
-							{currentLanguageLabel}
-						</summary>
-						<div class="bg-global-bg absolute right-0 z-50 mt-2 min-w-28 rounded border border-zinc-300 p-1 shadow-lg dark:border-zinc-700">
-							<ul class="space-y-1">
-								{normalizedLanguageOptions.map((option) => (
-									<li>
-										<button
-											class:list={[
-												"hover:text-accent block w-full rounded px-2 py-1 text-left text-xs font-semibold",
-												option.lang === blogLanguage && "text-accent",
-												option.disabled && "cursor-not-allowed opacity-50",
-											]}
-											data-disabled={option.disabled ? "true" : undefined}
-											data-href={option.href}
-											data-lang={option.lang}
-											type="button"
-										>
-											{option.label}
-										</button>
-									</li>
-								))}
-							</ul>
-						</div>
-					</details>
-				</language-switcher>
+			showLanguageSwitcher && (
+				<details class="relative">
+					<summary class="hover:text-accent cursor-pointer list-none rounded border border-zinc-300 px-2 py-1 text-xs font-semibold dark:border-zinc-700">
+						{getSiteLangMeta(blogLanguage).label}
+					</summary>
+					<ul class="bg-global-bg absolute right-0 z-50 mt-2 min-w-28 space-y-1 rounded border border-zinc-300 p-1 shadow-lg dark:border-zinc-700">
+						{SITE_LANGS.map((lang) => (
+							<li>
+								<a
+									class:list={[
+										"hover:text-accent block w-full rounded px-2 py-1 text-left text-xs font-semibold",
+										lang === blogLanguage && "text-accent",
+									]}
+									href={getSiteUrlWithLang(Astro.url, lang)}
+								>
+									{getSiteLangMeta(lang).label}
+								</a>
+							</li>
+						))}
+					</ul>
+				</details>
 			)
 		}
 	</div>
-	<mobile-button>
-		<button
-			aria-expanded="false"
-			aria-haspopup="menu"
-			class="group relative ms-4 h-7 w-7 sm:invisible sm:hidden"
-			id="toggle-navigation-menu"
-			type="button"
+	<button
+		aria-expanded="false"
+		aria-haspopup="menu"
+		class="group relative ms-4 h-7 w-7 sm:invisible sm:hidden"
+		id="toggle-navigation-menu"
+		type="button"
+	>
+		<span class="sr-only">Open main menu</span>
+		<svg
+			aria-hidden="true"
+			class="h-full w-full"
+			fill="none"
+			focusable="false"
+			stroke="currentColor"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			stroke-width="1.5"
+			viewBox="0 0 24 24"
 		>
-			<span class="sr-only">Open main menu</span>
-			<svg
-				aria-hidden="true"
-				class="absolute start-1/2 top-1/2 h-full w-full -translate-x-1/2 -translate-y-1/2 transition-all group-aria-expanded:scale-0 group-aria-expanded:opacity-0"
-				fill="none"
-				focusable="false"
-				id="line-svg"
-				stroke="currentColor"
-				stroke-width="1.5"
-				viewBox="0 0 24 24"
-				xmlns="http://www.w3.org/2000/svg"
-			>
-				<path d="M3.75 9h16.5m-16.5 6.75h16.5" stroke-linecap="round" stroke-linejoin="round"
-				></path>
-			</svg>
-			<svg
-				aria-hidden="true"
-				class="text-accent absolute start-1/2 top-1/2 h-full w-full -translate-x-1/2 -translate-y-1/2 scale-0 opacity-0 transition-all group-aria-expanded:scale-100 group-aria-expanded:opacity-100"
-				fill="none"
-				focusable="false"
-				id="cross-svg"
-				stroke="currentColor"
-				stroke-width="1.5"
-				viewBox="0 0 24 24"
-				xmlns="http://www.w3.org/2000/svg"
-			>
-				<path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"></path>
-			</svg>
-		</button>
-	</mobile-button>
+			<path
+				class="transition-opacity group-aria-expanded:opacity-0"
+				d="M3.75 9h16.5m-16.5 6.75h16.5"></path>
+			<path
+				class="text-accent opacity-0 transition-opacity group-aria-expanded:opacity-100"
+				d="M6 18L18 6M6 6l12 12"></path>
+		</svg>
+	</button>
 </header>
 
 <script>
-	class MobileNavBtn extends HTMLElement {
-		#menuOpen = false;
-
-		connectedCallback() {
-			const headerEl = document.getElementById("main-header");
-			const mobileButtonEl = this.querySelector("button");
-
-			if (!headerEl || !mobileButtonEl) return;
-
-			mobileButtonEl.addEventListener("click", () => {
-				headerEl.classList.toggle("menu-open");
-				this.#menuOpen = !this.#menuOpen;
-				mobileButtonEl.setAttribute("aria-expanded", String(this.#menuOpen));
-			});
-		}
-	}
-
-	if (!customElements.get("mobile-button")) {
-		customElements.define("mobile-button", MobileNavBtn);
-	}
-
-	class LanguageSwitcher extends HTMLElement {
-		connectedCallback() {
-			const buttons = [...this.querySelectorAll<HTMLButtonElement>("button[data-lang]")];
-
-			for (const button of buttons) {
-				button.addEventListener("click", () => {
-					if (button.dataset.disabled === "true") return;
-					const explicitHref = button.dataset.href;
-					if (explicitHref) {
-						window.location.href = explicitHref;
-					}
-				});
-			}
-		}
-	}
-
-	if (!customElements.get("language-switcher")) {
-		customElements.define("language-switcher", LanguageSwitcher);
-	}
+	const header = document.getElementById("main-header");
+	const btn = document.getElementById("toggle-navigation-menu");
+	btn?.addEventListener("click", () =>
+		btn.setAttribute("aria-expanded", String(header?.classList.toggle("menu-open") ?? false)),
+	);
 </script>

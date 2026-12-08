@@ -3,133 +3,69 @@ import Negotiator from "negotiator";
 export const SITE_LANG_QUERY_KEY = "lang";
 export const SITE_LANG_COOKIE_KEY = "site-language";
 export const SITE_LANGS = ["zh", "en", "ja"] as const;
-
 export type SiteLang = (typeof SITE_LANGS)[number];
+export const DEFAULT_SITE_LANG: SiteLang = "en";
 
 export const SITE_LANG_META: Record<
 	SiteLang,
-	{
-		htmlLang: string;
-		label: string;
-		ogLocale: string;
-		queryValue: string;
-	}
+	{ htmlLang: string; label: string; ogLocale: string }
 > = {
-	en: {
-		htmlLang: "en-GB",
-		label: "English",
-		ogLocale: "en_GB",
-		queryValue: "en",
-	},
-	ja: {
-		htmlLang: "ja-JP",
-		label: "日本語",
-		ogLocale: "ja_JP",
-		queryValue: "ja",
-	},
-	zh: {
-		htmlLang: "zh-CN",
-		label: "中文",
-		ogLocale: "zh_CN",
-		queryValue: "zh",
-	},
+	en: { htmlLang: "en-GB", label: "English", ogLocale: "en_GB" },
+	ja: { htmlLang: "ja-JP", label: "日本語", ogLocale: "ja_JP" },
+	zh: { htmlLang: "zh-CN", label: "中文", ogLocale: "zh_CN" },
 };
 
-export const DEFAULT_SITE_LANG: SiteLang = "en";
+const NEGOTIABLE_LANGS: readonly SiteLang[] = [
+	DEFAULT_SITE_LANG,
+	...SITE_LANGS.filter((lang) => lang !== DEFAULT_SITE_LANG),
+];
 
 export function normalizeSiteLang(value: string | undefined): SiteLang | undefined {
-	if (!value) return undefined;
-	const primary = value.trim().toLowerCase().split(/[-_]/)[0];
+	const primary = value?.trim().toLowerCase().split(/[-_]/)[0];
 	if (primary === "en") return "en";
 	if (primary === "ja" || primary === "jp") return "ja";
 	if (primary === "zh" || primary === "cn") return "zh";
 	return undefined;
 }
 
-const NEGOTIABLE_SITE_LANGS: readonly SiteLang[] = [
-	DEFAULT_SITE_LANG,
-	...SITE_LANGS.filter((lang) => lang !== DEFAULT_SITE_LANG),
-];
-
 export function getAcceptLanguageSiteLang(header: string | null | undefined): SiteLang | undefined {
 	if (!header) return undefined;
-	const matched = new Negotiator({
-		headers: { "accept-language": header },
-	}).language(NEGOTIABLE_SITE_LANGS);
-	return isSiteLang(matched) ? matched : undefined;
+	return normalizeSiteLang(
+		new Negotiator({ headers: { "accept-language": header } }).language(NEGOTIABLE_LANGS),
+	);
 }
 
-export function isSiteLang(value: string | undefined): value is SiteLang {
-	return normalizeSiteLang(value) !== undefined;
-}
-
-export function getSiteLangOrDefault(value: string | undefined): SiteLang {
-	return normalizeSiteLang(value) ?? DEFAULT_SITE_LANG;
-}
-
-export function getSiteLangMeta(lang: SiteLang) {
-	return SITE_LANG_META[lang];
-}
+export const getSiteLangMeta = (lang: SiteLang) => SITE_LANG_META[lang];
 
 export function getCountrySiteLang(country: string | undefined): SiteLang {
-	const normalizedCountry = country?.toUpperCase();
-	if (normalizedCountry === "CN") return "zh";
-	if (normalizedCountry === "JP") return "ja";
-	return "en";
+	const code = country?.toUpperCase();
+	return code === "CN" ? "zh" : code === "JP" ? "ja" : "en";
 }
 
-export function getRequestSiteLang(url: URL, fallback: SiteLang): SiteLang {
-	return normalizeSiteLang(url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) ?? fallback;
-}
+export const getRequestSiteLang = (url: URL, fallback: SiteLang): SiteLang =>
+	normalizeSiteLang(url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) ?? fallback;
 
-export function hasExplicitSiteLang(url: URL) {
-	return normalizeSiteLang(url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) !== undefined;
-}
-
-export function withSiteLangQuery(path: string, lang: SiteLang, explicit = true) {
-	const url = new URL(path, "https://fdke.vin");
-	if (!explicit) return url.pathname;
-	url.searchParams.set(SITE_LANG_QUERY_KEY, getSiteLangMeta(lang).queryValue);
-	return `${url.pathname}${url.search}`;
-}
+export const hasExplicitSiteLang = (url: URL) =>
+	normalizeSiteLang(url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) !== undefined;
 
 export function getSiteUrlWithLang(url: URL, lang: SiteLang, explicit = true) {
-	const nextUrl = new URL(url);
-	if (!explicit) {
-		nextUrl.searchParams.delete(SITE_LANG_QUERY_KEY);
-		return `${nextUrl.pathname}${nextUrl.search}`;
-	}
-	nextUrl.searchParams.set(SITE_LANG_QUERY_KEY, getSiteLangMeta(lang).queryValue);
-	return `${nextUrl.pathname}${nextUrl.search}`;
+	const next = new URL(url);
+	if (explicit) next.searchParams.set(SITE_LANG_QUERY_KEY, lang);
+	else next.searchParams.delete(SITE_LANG_QUERY_KEY);
+	return `${next.pathname}${next.search}`;
 }
 
-// Language-decorated route builders (post grammar itself lives in @/lib/post)
+export const withSiteLangQuery = (path: string, lang: SiteLang, explicit = true) =>
+	getSiteUrlWithLang(new URL(path, "https://fdke.vin"), lang, explicit);
 
-export function getPostsPath(lang: SiteLang, page = 1, explicit = false) {
-	const path = page === 1 ? "/posts/" : `/posts/${page}/`;
-	return withSiteLangQuery(path, lang, explicit);
-}
+export const getPostsPath = (lang: SiteLang, page = 1, explicit = false) =>
+	withSiteLangQuery(page === 1 ? "/posts/" : `/posts/${page}/`, lang, explicit);
 
-export function getTagPath(tag: string, lang: SiteLang, page = 1, explicit = false) {
-	const path = page === 1 ? `/tags/${tag}/` : `/tags/${tag}/${page}/`;
-	return withSiteLangQuery(path, lang, explicit);
-}
+export const getTagPath = (tag: string, lang: SiteLang, page = 1, explicit = false) =>
+	withSiteLangQuery(page === 1 ? `/tags/${tag}/` : `/tags/${tag}/${page}/`, lang, explicit);
 
-export function getTagsIndexPath(lang: SiteLang, explicit = false) {
-	return withSiteLangQuery("/tags/", lang, explicit);
-}
+export const getTagsIndexPath = (lang: SiteLang, explicit = false) =>
+	withSiteLangQuery("/tags/", lang, explicit);
 
-export function getBlogRssPath(lang: SiteLang, explicit = false) {
-	return withSiteLangQuery("/rss.xml", lang, explicit);
-}
-
-export function getSiteLanguageOptions(
-	options: Partial<Record<SiteLang, { disabled?: boolean; href?: string }>> = {},
-) {
-	return SITE_LANGS.map((lang) => ({
-		disabled: options[lang]?.disabled ?? false,
-		href: options[lang]?.href,
-		lang,
-		meta: getSiteLangMeta(lang),
-	}));
-}
+export const getBlogRssPath = (lang: SiteLang, explicit = false) =>
+	withSiteLangQuery("/rss.xml", lang, explicit);

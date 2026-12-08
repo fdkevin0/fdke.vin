@@ -1,13 +1,6 @@
 import type { ApiScope } from "@/lib/api/tokens/scopes";
 
-/**
- * The single source of truth for which routes require auth, and which of
- * those additionally accept an API token bearing the given scope.
- *
- * `URLPattern` rather than hand-written regexes: `{/*}?` reads as "this path,
- * optionally with anything under it" without the escaping noise, and the
- * matcher is the same one the platform uses for routing.
- */
+/** Single source of truth for auth-gated routes and optional scoped API token access. */
 const PROTECTED_ROUTES: { pattern: URLPattern; scope?: ApiScope }[] = [
 	{ pattern: new URLPattern({ pathname: "/auth{/}?" }) },
 	{ pattern: new URLPattern({ pathname: "/api/tokens{/*}?" }) },
@@ -20,10 +13,10 @@ const PROTECTED_ROUTES: { pattern: URLPattern; scope?: ApiScope }[] = [
 	{ pattern: new URLPattern({ pathname: "/tools/mail{/*}?" }) },
 ];
 
-export function routeNeedsAuth(pathname: string): boolean {
-	return PROTECTED_ROUTES.some((route) => route.pattern.test({ pathname }));
-}
-
-export function getRequiredApiScope(pathname: string): ApiScope | null {
-	return PROTECTED_ROUTES.find((route) => route.pattern.test({ pathname }))?.scope ?? null;
+export function matchProtectedRoute(pathname: string): {
+	protected: boolean;
+	scope: ApiScope | null;
+} {
+	const match = PROTECTED_ROUTES.find((route) => route.pattern.test({ pathname }));
+	return { protected: match !== undefined, scope: match?.scope ?? null };
 }

@@ -1,104 +1,121 @@
 ---
-import BaseHead from "@/components/BaseHead.astro";
-import Footer from "@/components/layout/Footer.astro";
+import { WEBMENTION_PINGBACK, WEBMENTION_URL } from "astro:env/client";
 import Header from "@/components/layout/Header.astro";
-import SkipLink from "@/components/SkipLink.astro";
 import ThemeProvider from "@/components/ThemeProvider.astro";
-import { DEFAULT_SITE_LANG, getBlogRssPath } from "@/lib/i18n";
+import {
+	DEFAULT_SITE_LANG,
+	getBlogRssPath,
+	getSiteLangMeta,
+	hasExplicitSiteLang,
+} from "@/lib/i18n";
 import { siteConfig } from "@/site.config";
 import type { SiteMeta } from "@/types";
+import "@/styles/global.css";
 
 interface Props {
 	meta: SiteMeta;
 }
 
 const { meta } = Astro.props;
-const {
-	alternates = undefined,
-	articleDate = undefined,
-	blogLanguage = (Astro.locals.siteDefaultLang ?? DEFAULT_SITE_LANG) as "zh" | "en" | "ja",
-	blogLanguageOptions = undefined,
-	description = siteConfig.description,
-	lang = siteConfig.lang,
-	ogImage = undefined,
-	ogLocale = undefined,
-	rssHref = undefined,
-	title,
-} = meta;
+const blogLanguage = meta.blogLanguage ?? Astro.locals.siteDefaultLang ?? DEFAULT_SITE_LANG;
+const langMeta = meta.blogLanguage ? getSiteLangMeta(meta.blogLanguage) : null;
+const lang = langMeta?.htmlLang ?? siteConfig.lang;
+const ogLocale = langMeta?.ogLocale ?? siteConfig.ogLocale;
+const description = meta.description ?? siteConfig.description;
+const rssHref = meta.rssHref ?? getBlogRssPath(blogLanguage, hasExplicitSiteLang(Astro.url));
+const siteTitle = `${meta.title} • ${siteConfig.title}`;
+const canonicalURL = new URL(Astro.url.pathname + Astro.url.search, Astro.site);
+const socialImageURL = new URL(meta.ogImage ?? "/social-card.png", Astro.url).href;
+const excluded = [
+	"/dashboard",
+	"/dashboard/*",
+	"/auth*",
+	"/api/*",
+	"/tools/mail*",
+	"/tools/access*",
+	"/*.xml",
+];
+const rule = {
+	where: { and: [{ href_matches: "/*" }, { not: { href_matches: excluded } }] },
+	eagerness: "moderate",
+};
+const speculationRules = JSON.stringify({ prefetch: [rule], prerender: [rule] });
 ---
 
 <html class="scroll-smooth" lang={lang}>
 	<head>
-		<BaseHead
-			alternates={alternates as Array<{ href: string; hreflang: string }> | undefined}
-			articleDate={articleDate}
-			description={description}
-			lang={lang}
-			ogImage={ogImage}
-			ogLocale={ogLocale}
-			rssHref={rssHref ?? getBlogRssPath(blogLanguage)}
-			title={title}
-		/>
+		<meta charset="utf-8" />
+		<meta content="width=device-width, initial-scale=1.0" name="viewport" />
+		<title>{siteTitle}</title>
+		<link href="/favicon-32x32.png" rel="icon" type="image/png" />
+		{
+			import.meta.env.PROD && (
+				<>
+					<link href="/icons/apple-touch-icon.png" rel="apple-touch-icon" />
+					{!Astro.url.hostname.endsWith(".workers.dev") && (
+						<link href="/manifest.webmanifest" rel="manifest" />
+					)}
+				</>
+			)
+		}
+		<link href={canonicalURL} rel="canonical" />
+		{meta.alternates?.map((a) => <link href={a.href} hreflang={a.hreflang} rel="alternate" />)}
+		<meta content={siteTitle} name="title" />
+		<meta content={description} name="description" />
+		<meta content={siteConfig.author} name="author" />
+		<meta content={meta.articleDate ? "article" : "website"} property="og:type" />
+		<meta content={meta.title} property="og:title" />
+		<meta content={description} property="og:description" />
+		<meta content={canonicalURL} property="og:url" />
+		<meta content={siteConfig.title} property="og:site_name" />
+		<meta content={ogLocale} property="og:locale" />
+		<meta content={socialImageURL} property="og:image" />
+		<meta content="1200" property="og:image:width" />
+		<meta content="630" property="og:image:height" />
+		{
+			meta.articleDate && (
+				<>
+					<meta content={siteConfig.author} property="article:author" />
+					<meta content={meta.articleDate} property="article:published_time" />
+				</>
+			)
+		}
+		<meta content="summary_large_image" property="twitter:card" />
+		<meta content={canonicalURL} property="twitter:url" />
+		<meta content={meta.title} property="twitter:title" />
+		<meta content={description} property="twitter:description" />
+		<meta content={socialImageURL} property="twitter:image" />
+		<link href="/sitemap-index.xml" rel="sitemap" />
+		<link href={rssHref} title="Blog" rel="alternate" type="application/rss+xml" />
+		<link href="/notes/rss.xml" title="Notes" rel="alternate" type="application/rss+xml" />
+		{
+			WEBMENTION_URL && (
+				<>
+					<link href={WEBMENTION_URL} rel="webmention" />
+					{WEBMENTION_PINGBACK && <link href={WEBMENTION_PINGBACK} rel="pingback" />}
+				</>
+			)
+		}
+		<meta content={Astro.generator} name="generator" />
+		<meta content={lang} name="language" />
 	</head>
 	<body
 		class="bg-global-bg text-global-text mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-16 font-mono text-sm font-normal antialiased sm:px-8"
 	>
 		<ThemeProvider />
-		<SkipLink />
-		<Header blogLanguage={blogLanguage} blogLanguageOptions={blogLanguageOptions} />
-		<main id="main">
-			<slot />
-		</main>
-		<Footer />
-		<script is:inline type="speculationrules">
-			{
-				"prefetch": [
-					{
-						"where": {
-							"and": [
-								{ "href_matches": "/*" },
-								{
-									"not": {
-										"href_matches": [
-											"/dashboard",
-											"/dashboard/*",
-											"/auth*",
-											"/api/*",
-											"/tools/mail*",
-											"/tools/access*",
-											"/*.xml"
-										]
-									}
-								}
-							]
-						},
-						"eagerness": "moderate"
-					}
-				],
-				"prerender": [
-					{
-						"where": {
-							"and": [
-								{ "href_matches": "/*" },
-								{
-									"not": {
-										"href_matches": [
-											"/dashboard",
-											"/dashboard/*",
-											"/auth*",
-											"/api/*",
-											"/tools/mail*",
-											"/tools/access*",
-											"/*.xml"
-										]
-									}
-								}
-							]
-						},
-						"eagerness": "moderate"
-					}
-				]
-			}
-		</script>
+		<a class="sr-only focus:not-sr-only focus:fixed focus:start-1 focus:top-1.5" href="#main"
+			>skip to content</a
+		>
+		<Header blogLanguage={blogLanguage} showLanguageSwitcher={meta.showLanguageSwitcher} />
+		<main id="main"><slot /></main>
+		<footer
+			class="mt-auto flex w-full items-center justify-center pt-20 pb-4 text-center align-top text-xs font-semibold text-gray-600 dark:text-gray-400"
+		>
+			<div>
+				&copy; {new Date().getFullYear()}
+				{siteConfig.author}.<span class="inline-block">&nbsp;{siteConfig.title}</span>
+			</div>
+		</footer>
+		<script is:inline type="speculationrules" set:html={speculationRules} />
 	</body>
 </html>
