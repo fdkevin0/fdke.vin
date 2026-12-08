@@ -1,18 +1,10 @@
 ---
 import type { CollectionEntry } from "astro:content";
 import type { MarkdownHeading } from "astro";
-
 import Masthead from "@/components/blog/Masthead.astro";
 import TOC from "@/components/blog/TOC.astro";
-import {
-	getBlogRssPath,
-	getSiteLangMeta,
-	hasExplicitSiteLang,
-	SITE_LANGS,
-	type SiteLang,
-} from "@/lib/i18n";
+import { getSiteLangMeta, hasExplicitSiteLang, SITE_LANGS, type SiteLang } from "@/lib/i18n";
 import { getPostPath } from "@/lib/post";
-
 import BaseLayout from "./Base.astro";
 
 interface Props {
@@ -23,78 +15,65 @@ interface Props {
 }
 
 const { headings, post, remarkPluginFrontmatter, translations } = Astro.props;
-const { ogImage, title, description, updatedDate, publishDate } = post.data;
-const socialImage = ogImage ?? `/og-image/${post.id}.png`;
-const articleDate = updatedDate?.toISOString() ?? publishDate.toISOString();
-const readingTime = String(remarkPluginFrontmatter.readingTime ?? "");
+const { ogImage, title, description, updatedDate, publishDate, lang } = post.data;
 const explicitLang = hasExplicitSiteLang(Astro.url);
-const supportedTranslations = SITE_LANGS.flatMap((lang) => {
-	const translatedPost = translations[lang];
-	if (!translatedPost) return [];
-	return [
-		{
-			href: getPostPath(translatedPost, true),
-			label: getSiteLangMeta(lang).label,
-			lang,
-		},
-	];
-});
-const alternates = SITE_LANGS.flatMap((lang) => {
-	const translatedPost = translations[lang];
-	if (!translatedPost) return [];
-	return [
-		{
-			href: new URL(getPostPath(translatedPost, true), Astro.site).href,
-			hreflang: getSiteLangMeta(lang).htmlLang,
-		},
-	];
+const available = SITE_LANGS.flatMap((code) => {
+	const entry = translations[code];
+	if (!entry) return [];
+	const meta = getSiteLangMeta(code);
+	const href = getPostPath(entry, true);
+	return [{ code, href, hreflang: meta.htmlLang, label: meta.label }];
 });
 ---
 
 <BaseLayout
 	meta={{
-		alternates,
-		articleDate,
-		blogLanguage: post.data.lang,
+		alternates: available.map(({ href, hreflang }) => ({
+			href: new URL(href, Astro.site).href,
+			hreflang,
+		})),
+		articleDate: (updatedDate ?? publishDate).toISOString(),
+		blogLanguage: lang,
 		description,
-		lang: getSiteLangMeta(post.data.lang).htmlLang,
-		ogImage: socialImage,
-		ogLocale: getSiteLangMeta(post.data.lang).ogLocale,
-		rssHref: getBlogRssPath(post.data.lang, explicitLang),
+		ogImage: ogImage ?? `/og-image/${post.id}.png`,
 		title,
 	}}
 >
 	<article class="grow break-words" data-pagefind-body>
 		<div id="blog-hero" class="mb-12">
-			<Masthead content={post} explicitLanguage={explicitLang} readingTime={readingTime} />
+			<Masthead
+				content={post}
+				explicitLanguage={explicitLang}
+				readingTime={String(remarkPluginFrontmatter.readingTime ?? "")}
+			/>
 		</div>
 		<div class="flex flex-col gap-10 lg:flex-row lg:items-start lg:justify-between">
 			{
-				(supportedTranslations.length > 1 || headings.length > 0) && (
+				(available.length > 1 || headings.length > 0) && (
 					<aside class="lg:sticky lg:top-12 lg:order-2 lg:-me-32 lg:basis-64">
-						{supportedTranslations.length > 1 && (
+						{available.length > 1 && (
 							<nav class="mb-6" aria-label="Post language">
 								<h2 class="title mb-3 text-lg">Language</h2>
 								<ul class="flex flex-wrap gap-2">
-									{supportedTranslations.map((translation) => (
+									{available.map((t) => (
 										<li>
 											<a
 												class:list={[
 													"rounded border px-2 py-1 text-xs transition-colors sm:text-sm",
-													translation.lang === post.data.lang
+													t.code === lang
 														? "border-accent bg-accent/10 text-accent"
 														: "hover:border-accent hover:text-accent border-zinc-300 dark:border-zinc-700",
 												]}
-												href={translation.href}
+												href={t.href}
 											>
-												{translation.label}
+												{t.label}
 											</a>
 										</li>
 									))}
 								</ul>
 							</nav>
 						)}
-						{!!headings.length && <TOC headings={headings} />}
+						{headings.length > 0 && <TOC headings={headings} />}
 					</aside>
 				)
 			}
@@ -119,7 +98,6 @@ const alternates = SITE_LANGS.flatMap((lang) => {
 			stroke="currentColor"
 			stroke-width="2"
 			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
 		>
 			<path d="M4.5 15.75l7.5-7.5 7.5 7.5" stroke-linecap="round" stroke-linejoin="round"></path>
 		</svg>
@@ -127,20 +105,14 @@ const alternates = SITE_LANGS.flatMap((lang) => {
 </BaseLayout>
 
 <script>
-	const scrollBtn = document.getElementById("to-top-btn") as HTMLButtonElement;
-	const targetHeader = document.getElementById("blog-hero") as HTMLDivElement;
-
-	function callback(entries: IntersectionObserverEntry[]) {
-		entries.forEach((entry) => {
-			// only show the scroll to top button when the heading is out of view
-			scrollBtn.dataset.show = (!entry.isIntersecting).toString();
-		});
+	const scrollBtn = document.getElementById("to-top-btn");
+	const targetHeader = document.getElementById("blog-hero");
+	if (scrollBtn && targetHeader) {
+		scrollBtn.addEventListener("click", () =>
+			document.documentElement.scrollTo({ behavior: "smooth", top: 0 }),
+		);
+		new IntersectionObserver((entries) => {
+			for (const entry of entries) scrollBtn.dataset.show = String(!entry.isIntersecting);
+		}).observe(targetHeader);
 	}
-
-	scrollBtn.addEventListener("click", () => {
-		document.documentElement.scrollTo({ behavior: "smooth", top: 0 });
-	});
-
-	const observer = new IntersectionObserver(callback);
-	observer.observe(targetHeader);
 </script>

@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import CopyButton from "@/components/ui/CopyButton.astro";
 import PageLayout from "@/layouts/Base.astro";
-import { getEdgeCache, runInBackground } from "@/lib/cloudflare-runtime";
+import { getEdgeCache } from "@/lib/cloudflare-runtime";
 import { readConnection } from "@/lib/network/connection";
 import { LOOKUP_HOST, lookupResponse } from "@/lib/network/handler";
 import type { IpProfile } from "@/lib/network/profile";
@@ -10,6 +10,13 @@ import { addressView } from "@/lib/network/render";
 import { parseIp, parseLookupTarget } from "@/lib/network/target";
 
 export const prerender = false;
+
+const PANEL_SECTIONS: [string, string, string?][] = [
+	["adoption", "Adoption", "· 7 days"],
+	["health", "Internet health"],
+	["routing", "Routing"],
+	["rankings", "Rankings & attacks"],
+];
 
 const connection = readConnection(Astro.request);
 const query = Astro.url.searchParams.get("q")?.trim() ?? "";
@@ -19,49 +26,32 @@ let cards = ownAddress ? [addressView(connection)] : [];
 let error = "";
 Astro.response.headers.set("Cache-Control", "no-store");
 
-if (!ownAddress) {
-	if (!target) {
-		error = "Enter a valid IPv4 address, IPv6 address, or hostname.";
-		Astro.response.status = 400;
-	} else {
-		try {
-			// Reuse the curl host's validation result, cache and Radar error handling.
-			const response = await lookupResponse(
-				new Request(`https://${LOOKUP_HOST}/`),
-				target,
-				true,
-				true,
-				{
-					token: env.RADAR_API_TOKEN,
-					cache: getEdgeCache(),
-					waitUntil: (promise) => {
-						void runInBackground(promise);
-					},
-				},
-			);
-			if (!response.ok) {
-				error = ((await response.json()) as { error: string }).error;
-				Astro.response.status = response.status;
-				const retryAfter = response.headers.get("Retry-After");
-				if (retryAfter) Astro.response.headers.set("Retry-After", retryAfter);
-			} else {
-				const result = (await response.json()) as IpProfile | { profiles: IpProfile[] };
-				cards = ("profiles" in result ? result.profiles : [result]).map(addressView);
-			}
-		} catch {
-			error = "Lookup failed. Please try again.";
-			Astro.response.status = 502;
+if (!ownAddress && !target) {
+	error = "Enter a valid IPv4 address, IPv6 address, or hostname.";
+	Astro.response.status = 400;
+} else if (!ownAddress && target) {
+	try {
+		const res = await lookupResponse(new Request(`https://${LOOKUP_HOST}/`), target, true, true, {
+			token: env.RADAR_API_TOKEN,
+			cache: getEdgeCache(),
+		});
+		if (!res.ok) {
+			error = ((await res.json()) as { error: string }).error;
+			Astro.response.status = res.status;
+			const retryAfter = res.headers.get("Retry-After");
+			if (retryAfter) Astro.response.headers.set("Retry-After", retryAfter);
+		} else {
+			const body = (await res.json()) as IpProfile | { profiles: IpProfile[] };
+			cards = ("profiles" in body ? body.profiles : [body]).map(addressView);
 		}
+	} catch {
+		error = "Lookup failed. Please try again.";
+		Astro.response.status = 502;
 	}
 }
 ---
 
-<PageLayout
-	meta={{
-		title: "Network",
-		description: "IP address lookup and Internet health.",
-	}}
->
+<PageLayout meta={{ title: "Network", description: "IP address lookup and Internet health." }}>
 	<section class="tool-workbench space-y-8">
 		<header class="space-y-4">
 			<a href="/tools/" class="cactus-link text-xs">Tools</a>
@@ -153,209 +143,157 @@ if (!ownAddress) {
 			<a class="cactus-link" href="https://radar.cloudflare.com/">Cloudflare Radar</a>.
 		</p>
 		<network-panels data-country={connection.country ?? ""} class="block space-y-8">
-			<section class="tool-panel space-y-4">
-				<h2 class="title text-lg">
-					Adoption <span class="text-global-text/75 text-sm font-normal">· 7 days</span>
-				</h2>
-				<div data-adoption aria-busy="true"><span class="tool-note">Loading…</span></div>
-			</section>
-			<section class="tool-panel space-y-4">
-				<h2 class="title text-lg">Internet health</h2>
-				<div data-health aria-busy="true"><span class="tool-note">Loading…</span></div>
-			</section>
-			<section class="tool-panel space-y-4">
-				<h2 class="title text-lg">Routing</h2>
-				<div data-routing aria-busy="true"><span class="tool-note">Loading…</span></div>
-			</section>
-			<section class="tool-panel space-y-4">
-				<h2 class="title text-lg">Rankings &amp; attacks</h2>
-				<div data-rankings aria-busy="true"><span class="tool-note">Loading…</span></div>
-			</section>
+			{
+				PANEL_SECTIONS.map(([key, title, note]) => (
+					<section class="tool-panel space-y-4">
+						<h2 class="title text-lg">
+							{title}
+							{note && <span class="text-global-text/75 text-sm font-normal"> {note}</span>}
+						</h2>
+						<div data-panel={key} aria-busy="true">
+							<span class="tool-note">Loading…</span>
+						</div>
+					</section>
+				))
+			}
 		</network-panels>
 	</section>
 </PageLayout>
 
 <script>
-	// The group readers define these shapes; importing them means a field added
-	// or renamed there is a type error here rather than a silently blank panel.
-	// `import type` is erased at build, so this pulls no server code client-side.
-	import type {
-		AdoptionSnapshot,
-		HealthSnapshot,
-		RankingsSnapshot,
-		RoutingSnapshot,
-	} from "@/lib/network/datasets";
+	import type * as D from "@/lib/network/datasets";
 	import { renderDataTable } from "@/lib/network/table";
 
-	// The reader's own locale decides how these dates read, so the format is
-	// resolved once here rather than hardcoded at each call site.
-	const dateFormat = new Intl.DateTimeFormat(undefined, {
+	type TableSpec = Parameters<typeof renderDataTable>;
+	const df = new Intl.DateTimeFormat(undefined, {
 		day: "numeric",
 		month: "short",
 		year: "numeric",
 		hour: "2-digit",
 		minute: "2-digit",
 	});
-
-	const date = (value: string | null) => {
-		if (!value) return null;
-		const parsed = new Date(value);
-		return Number.isNaN(parsed.getTime()) ? null : dateFormat.format(parsed);
+	const dt = (v: string | null) => {
+		const ts = v ? Date.parse(v) : Number.NaN;
+		return Number.isNaN(ts) ? null : df.format(ts);
 	};
+	const pct = (v: number | null) => (v === null ? null : `${v.toFixed(1)}%`);
+
+	const PANELS: [string, boolean, (data: unknown) => TableSpec[]][] = [
+		[
+			"adoption",
+			true,
+			(d) => {
+				const s = d as D.AdoptionSnapshot;
+				const rows = s.metrics
+					.filter((m) => m.local !== null || m.global !== null)
+					.map((m) => [m.label, ...(s.country ? [pct(m.local)] : []), pct(m.global)]);
+				return [
+					["HTTP traffic share", ["Metric", ...(s.country ? [s.country] : []), "World"], rows],
+				];
+			},
+		],
+		[
+			"health",
+			false,
+			(d) => {
+				const s = d as D.HealthSnapshot;
+				const cols = ["Location", "ASN", "Cause", "Scope", "Started", "Ended"];
+				const rows = (list: D.HealthSnapshot["outages"]) =>
+					list.map((e) => [
+						e.locations.join(", "),
+						e.asns.join(", "),
+						e.cause,
+						e.scope,
+						dt(e.startDate),
+						e.endDate ? dt(e.endDate) : "Ongoing",
+					]);
+				return [
+					["Verified outages", cols, rows(s.outages)],
+					["Traffic anomalies · unconfirmed", cols, rows(s.anomalies)],
+				];
+			},
+		],
+		[
+			"routing",
+			false,
+			(d) => {
+				const s = d as D.RoutingSnapshot;
+				return [
+					[
+						"Origin hijacks",
+						["Prefix", "Detected ASN", "Expected ASN", "Confidence", "Started"],
+						s.events
+							.filter((e) => e.kind === "hijack")
+							.map((e) => [
+								e.prefix,
+								e.detectedOrigin,
+								e.expectedOrigin,
+								e.confidence,
+								dt(e.startDate),
+							]),
+					],
+					[
+						"Route leaks",
+						["Leaking ASN", "Path", "Prefixes", "Started", "Status"],
+						s.events
+							.filter((e) => e.kind === "leak")
+							.map((e) => [
+								e.detectedOrigin,
+								e.path.join(" → "),
+								e.prefixCount,
+								dt(e.startDate),
+								e.finished == null ? null : e.finished ? "Ended" : "Ongoing",
+							]),
+					],
+				];
+			},
+		],
+		[
+			"rankings",
+			true,
+			(d) => {
+				const s = d as D.RankingsSnapshot;
+				const rank = (l: D.RankingsSnapshot["popular"]) => l.map((e) => [e.rank, e.domain]);
+				const share = (l: D.RankingsSnapshot["ddosLayer3"]) =>
+					l.map((e) => [e.label, pct(e.percentage)]);
+				return [
+					[s.country ? `Popular · ${s.country}` : "Popular", ["Rank", "Domain"], rank(s.popular)],
+					["Trending", ["Rank", "Domain"], rank(s.trending)],
+					["DDoS L3/4 by protocol", ["Protocol", "Share"], share(s.ddosLayer3)],
+					["DDoS L7 by mitigation", ["Mitigation", "Share"], share(s.ddosLayer7)],
+				];
+			},
+		],
+	];
 
 	class NetworkPanelsElement extends HTMLElement {
-		#country = "";
-
 		connectedCallback() {
-			this.#country = this.dataset.country ?? "";
-
-			// The groups are independent: one failing must not blank the others,
-			// so each loads and reports on its own.
-			void this.#loadAdoption();
-			void this.#loadHealth();
-			void this.#loadRouting();
-			void this.#loadRankings();
+			const cc = this.dataset.country ?? "";
+			for (const [group, withCc, build] of PANELS) {
+				const url =
+					withCc && cc
+						? `/api/network/${group}?cc=${encodeURIComponent(cc)}`
+						: `/api/network/${group}`;
+				void this.#loadGroup(`[data-panel="${group}"]`, url, build);
+			}
 		}
 
-		/** A group endpoint, carrying the reader's country when the edge knew it. */
-		#groupUrl(group: string): string {
-			return this.#country
-				? `/api/network/${group}?cc=${encodeURIComponent(this.#country)}`
-				: `/api/network/${group}`;
-		}
-
-		/**
-		 * Fetch one group into its panel, reporting failure in place.
-		 *
-		 * A renderer returning an empty string means "the group came back with
-		 * nothing", which reads differently from a failure and is said so.
-		 */
-		async #loadGroup<T>(selector: string, url: string, render: (data: T) => string) {
+		async #loadGroup(selector: string, url: string, build: (data: unknown) => TableSpec[]) {
 			const target = this.querySelector<HTMLElement>(selector);
 			if (!target) return;
-
 			try {
-				const response = await fetch(url);
-				if (!response.ok) throw new Error(String(response.status));
-
-				const markup = render((await response.json()) as T);
-				if (markup) target.innerHTML = markup;
+				const res = await fetch(url);
+				if (!res.ok) throw new Error(String(res.status));
+				const html = build(await res.json())
+					.map((spec) => renderDataTable(...spec))
+					.join("");
+				if (html) target.innerHTML = html;
 				else target.textContent = "Nothing reported right now.";
 			} catch {
 				target.textContent = "This data is unavailable right now. Reload to try again.";
 			} finally {
 				target.setAttribute("aria-busy", "false");
 			}
-		}
-
-		#loadRouting() {
-			return this.#loadGroup<RoutingSnapshot>(
-				"[data-routing]",
-				"/api/network/routing",
-				(snapshot) =>
-					renderDataTable(
-						"Origin hijacks",
-						["Prefix", "Detected ASN", "Expected ASN", "Confidence", "Started"],
-						snapshot.events
-							.filter((event) => event.kind === "hijack")
-							.map((event) => [
-								event.prefix,
-								event.detectedOrigin,
-								event.expectedOrigin,
-								event.confidence,
-								date(event.startDate),
-							]),
-					) +
-					renderDataTable(
-						"Route leaks",
-						["Leaking ASN", "Path", "Prefixes", "Started", "Status"],
-						snapshot.events
-							.filter((event) => event.kind === "leak")
-							.map((event) => [
-								event.detectedOrigin,
-								event.path?.join(" → "),
-								event.prefixCount,
-								date(event.startDate),
-								event.finished == null ? null : event.finished ? "Ended" : "Ongoing",
-							]),
-					),
-			);
-		}
-
-		#loadRankings() {
-			return this.#loadGroup<RankingsSnapshot>(
-				"[data-rankings]",
-				this.#groupUrl("rankings"),
-				(snapshot) =>
-					[
-						renderDataTable(
-							snapshot.country ? `Popular · ${snapshot.country}` : "Popular",
-							["Rank", "Domain"],
-							snapshot.popular.map((entry) => [entry.rank, entry.domain]),
-						),
-						renderDataTable(
-							"Trending",
-							["Rank", "Domain"],
-							snapshot.trending.map((entry) => [entry.rank, entry.domain]),
-						),
-						renderDataTable(
-							"DDoS L3/4 by protocol",
-							["Protocol", "Share"],
-							snapshot.ddosLayer3.map((entry) => [entry.label, `${entry.percentage.toFixed(1)}%`]),
-						),
-						renderDataTable(
-							"DDoS L7 by mitigation",
-							["Mitigation", "Share"],
-							snapshot.ddosLayer7.map((entry) => [entry.label, `${entry.percentage.toFixed(1)}%`]),
-						),
-					].join(""),
-			);
-		}
-
-		#loadAdoption() {
-			return this.#loadGroup<AdoptionSnapshot>(
-				"[data-adoption]",
-				this.#groupUrl("adoption"),
-				(snapshot) => {
-					const percent = (value: number | null) =>
-						value === null ? null : `${value.toFixed(1)}%`;
-					return renderDataTable(
-						"HTTP traffic share",
-						["Metric", ...(snapshot.country ? [snapshot.country] : []), "World"],
-						snapshot.metrics
-							.filter((metric) => metric.local !== null || metric.global !== null)
-							.map((metric) => [
-								metric.label,
-								...(snapshot.country ? [percent(metric.local)] : []),
-								percent(metric.global),
-							]),
-					);
-				},
-			);
-		}
-
-		#loadHealth() {
-			return this.#loadGroup<HealthSnapshot>("[data-health]", "/api/network/health", (snapshot) =>
-				[
-					{ title: "Verified outages", events: snapshot.outages },
-					{ title: "Traffic anomalies · unconfirmed", events: snapshot.anomalies },
-				]
-					.map((section) =>
-						renderDataTable(
-							section.title,
-							["Location", "ASN", "Cause", "Scope", "Started", "Ended"],
-							section.events.map((event) => [
-								event.locations.join(", "),
-								event.asns.join(", "),
-								event.cause,
-								event.scope,
-								date(event.startDate),
-								event.endDate ? date(event.endDate) : "Ongoing",
-							]),
-						),
-					)
-					.join(""),
-			);
 		}
 	}
 

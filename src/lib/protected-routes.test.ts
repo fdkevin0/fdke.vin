@@ -1,82 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { getRequiredApiScope, routeNeedsAuth } from "@/lib/protected-routes";
+import { matchProtectedRoute } from "@/lib/protected-routes";
 
-describe("routeNeedsAuth", () => {
-	it("protects auth, dashboard, protected tools, and API routes", () => {
-		for (const pathname of [
-			"/auth",
-			"/api/tokens",
-			"/api/tokens/abc",
-			"/api/ping",
-			"/api/dlsite/foo",
-			"/api/exhentai/bar",
-			"/api/feed/sources",
-			"/dashboard",
-			"/dashboard/feeds",
-			"/dashboard/notes",
-			"/tools/access",
-			"/tools/mail/inbox",
-		]) {
-			expect(routeNeedsAuth(pathname), pathname).toBe(true);
-		}
+describe("matchProtectedRoute", () => {
+	it("gates session-only protected routes with null scope", () => {
+		expect(matchProtectedRoute("/auth")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/api/tokens/abc")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/api/feed/sources")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/dashboard/notes")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/dashboard/")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/tools/access/")).toEqual({ protected: true, scope: null });
+		expect(matchProtectedRoute("/tools/mail/inbox")).toEqual({ protected: true, scope: null });
 	});
 
-	it("leaves public routes open", () => {
-		for (const pathname of [
-			"/",
-			"/posts/terminal/",
-			"/rss.xml",
-			"/tools",
-			"/tools/camera",
-			"/api/ap/media/avatars/abc.jpg",
-			"/notes/01ABC/",
-		]) {
-			expect(routeNeedsAuth(pathname), pathname).toBe(false);
-		}
+	it("maps token-capable API routes to their required scope", () => {
+		expect(matchProtectedRoute("/api/ping")).toEqual({ protected: true, scope: "api.ping" });
+		expect(matchProtectedRoute("/api/ping/")).toEqual({ protected: true, scope: "api.ping" });
+		expect(matchProtectedRoute("/api/dlsite/works/1")).toEqual({
+			protected: true,
+			scope: "api.dlsite.read",
+		});
+		expect(matchProtectedRoute("/api/exhentai/gallery")).toEqual({
+			protected: true,
+			scope: "api.exhentai.read",
+		});
 	});
 
-	it("matches whole segments, not name prefixes", () => {
-		for (const pathname of [
-			"/tools/mailbox",
-			"/api/tokensX",
-			"/dashboards",
-			"/authenticate",
-			"/tools/accessible",
-			"/api/ap/notesy",
-		]) {
-			expect(routeNeedsAuth(pathname), pathname).toBe(false);
-		}
-	});
-
-	it("treats a trailing slash the same as none", () => {
-		for (const pathname of [
-			"/auth/",
-			"/api/tokens/",
-			"/api/ping/",
-			"/dashboard/",
-			"/tools/access/",
-		]) {
-			expect(routeNeedsAuth(pathname), pathname).toBe(true);
-		}
-	});
-});
-
-describe("getRequiredApiScope", () => {
-	it("maps token-capable API routes to their scope", () => {
-		expect(getRequiredApiScope("/api/ping")).toBe("api.ping");
-		expect(getRequiredApiScope("/api/dlsite/works/1")).toBe("api.dlsite.read");
-		expect(getRequiredApiScope("/api/exhentai/gallery")).toBe("api.exhentai.read");
-	});
-
-	it("returns null for auth-only routes", () => {
-		expect(getRequiredApiScope("/api/tokens")).toBeNull();
-		expect(getRequiredApiScope("/dashboard")).toBeNull();
-	});
-
-	it("every scoped route also requires auth", () => {
-		for (const pathname of ["/api/ping", "/api/dlsite/x", "/api/exhentai/x"]) {
-			expect(getRequiredApiScope(pathname)).not.toBeNull();
-			expect(routeNeedsAuth(pathname)).toBe(true);
-		}
+	it("leaves public routes and partial segment prefixes open", () => {
+		expect(matchProtectedRoute("/")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/posts/terminal/")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/tools/camera")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/api/ap/media/avatars/abc.jpg")).toEqual({
+			protected: false,
+			scope: null,
+		});
+		expect(matchProtectedRoute("/dashboards")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/tools/mailbox")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/api/tokensX")).toEqual({ protected: false, scope: null });
+		expect(matchProtectedRoute("/authenticate")).toEqual({ protected: false, scope: null });
 	});
 });

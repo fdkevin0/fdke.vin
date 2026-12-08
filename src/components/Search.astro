@@ -1,8 +1,4 @@
----
-// Heavy inspiration taken from Astro Starlight -> https://github.com/withastro/starlight/blob/main/packages/starlight/components/Search.astro
----
-
-<site-search class="ms-auto" id="search">
+<div class="ms-auto" id="search">
 	<button
 		class="hover:text-accent flex h-9 w-9 cursor-pointer items-center justify-center rounded-md"
 		aria-keyshortcuts="Control+K Meta+K"
@@ -13,25 +9,21 @@
 			aria-hidden="true"
 			class="h-7 w-7"
 			fill="none"
-			height="16"
 			stroke="currentColor"
 			stroke-linecap="round"
 			stroke-linejoin="round"
 			stroke-width="1.5"
 			viewBox="0 0 24 24"
-			width="16"
-			xmlns="http://www.w3.org/2000/svg"
 		>
-			<path d="M0 0h24v24H0z" stroke="none"></path>
 			<path d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M21 21l-6-6"></path>
 		</svg>
 		<span class="sr-only">Open Search</span>
 	</button>
 	<dialog
 		aria-label="search"
-		class="bg-global-bg h-full max-h-full w-full max-w-full border border-zinc-400 shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[15rem] sm:w-5/6 sm:max-w-[48rem] sm:rounded-md"
+		class="bg-global-bg h-full max-h-full w-full max-w-full border border-zinc-400 p-0 shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[15rem] sm:w-5/6 sm:max-w-[48rem] sm:rounded-md"
 	>
-		<div class="dialog-frame flex grow flex-col gap-4 p-6 pt-12 sm:pt-6">
+		<div class="flex grow flex-col gap-4 p-6 pt-12 sm:pt-6">
 			<button
 				class="ms-auto cursor-pointer rounded-md bg-zinc-200 p-2 font-semibold dark:bg-zinc-700"
 				data-close-modal>Close</button
@@ -45,84 +37,48 @@
 						</p>
 					</div>
 				) : (
-					<div class="search-container">
-						<div id="cactus__search" />
-					</div>
+					<div id="cactus__search" />
 				)
 			}
 		</div>
 	</dialog>
-</site-search>
+</div>
 
 <script>
-	class SiteSearch extends HTMLElement {
-		#closeBtn: HTMLButtonElement | null;
-		#dialog: HTMLDialogElement | null;
-		#dialogFrame: HTMLDivElement | null;
-		#openBtn: HTMLButtonElement | null;
-		#controller: AbortController;
-		#pagefindPromise: Promise<void> | null = null;
-
-		constructor() {
-			super();
-			this.#openBtn = this.querySelector<HTMLButtonElement>("button[data-open-modal]");
-			this.#closeBtn = this.querySelector<HTMLButtonElement>("button[data-close-modal]");
-			this.#dialog = this.querySelector<HTMLDialogElement>("dialog");
-			this.#dialogFrame = this.querySelector(".dialog-frame");
-			this.#controller = new AbortController();
-
-			// Set up events
-			if (this.#openBtn) {
-				this.#openBtn.addEventListener("click", this.openModal);
-				this.#openBtn.disabled = false;
-			} else {
-				console.warn("Search button not found");
-			}
-
-			if (this.#closeBtn) {
-				this.#closeBtn.addEventListener("click", this.closeModal);
-			} else {
-				console.warn("Close button not found");
-			}
-
-			if (this.#dialog) {
-				this.#dialog.addEventListener("close", () => {
-					window.removeEventListener("click", this.onWindowClick);
-				});
-			} else {
-				console.warn("Dialog not found");
-			}
-		}
-
-		#loadStylesheet(href: string): Promise<void> {
-			if (document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) {
-				return Promise.resolve();
-			}
-			return new Promise((resolve) => {
-				const link = document.createElement("link");
-				link.rel = "stylesheet";
-				link.href = href;
-				link.addEventListener("load", () => resolve(), { once: true });
-				link.addEventListener("error", () => resolve(), { once: true });
-				document.head.appendChild(link);
-			});
-		}
-
-		#ensurePagefind(): Promise<void> {
+	const root = document.getElementById("search");
+	const openBtn = root?.querySelector<HTMLButtonElement>("[data-open-modal]");
+	const dialog = root?.querySelector("dialog");
+	if (root && openBtn && dialog) {
+		let pagefind: Promise<void> | null = null;
+		const ensurePagefind = () => {
 			if (import.meta.env.DEV) return Promise.resolve();
-			if (!this.#pagefindPromise) {
+			if (!pagefind) {
 				const bundlePath = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/pagefind/`;
-				this.#pagefindPromise = Promise.all([
+				const href = `${bundlePath}pagefind-ui.css`;
+				const loadCss = document.querySelector(`link[rel="stylesheet"][href="${href}"]`)
+					? Promise.resolve()
+					: new Promise<void>((resolve) => {
+							document.head.appendChild(
+								Object.assign(document.createElement("link"), {
+									rel: "stylesheet",
+									href,
+									onload: () => resolve(),
+									onerror: () => resolve(),
+								}),
+							);
+						});
+				pagefind = Promise.all([
 					import("@pagefind/default-ui"),
 					import("@/styles/blocks/search.css?inline"),
-					this.#loadStylesheet(`${bundlePath}pagefind-ui.css`),
+					loadCss,
 				])
 					.then(([{ PagefindUI }, { default: themeCss }]) => {
 						if (!document.querySelector("style[data-search-theme]")) {
-							const style = document.createElement("style");
-							style.dataset.searchTheme = "";
-							style.textContent = themeCss;
-							document.head.appendChild(style);
+							document.head.appendChild(
+								Object.assign(document.createElement("style"), {
+									textContent: themeCss,
+								}),
+							).dataset.searchTheme = "";
 						}
 						new PagefindUI({
 							baseUrl: import.meta.env.BASE_URL,
@@ -132,66 +88,28 @@
 							showSubResults: true,
 						});
 					})
-					.catch((error) => {
-						this.#pagefindPromise = null;
-						throw error;
+					.catch((err) => {
+						pagefind = null;
+						throw err;
 					});
 			}
-			return this.#pagefindPromise;
-		}
-
-		connectedCallback() {
-			// window events, requires cleanup
-			window.addEventListener("keydown", this.onWindowKeydown, { signal: this.#controller.signal });
-		}
-
-		disconnectedCallback() {
-			this.#controller.abort();
-		}
-
-		openModal = (event?: MouseEvent) => {
-			if (!this.#dialog) {
-				console.warn("Dialog not found");
-				return;
-			}
-
-			this.#dialog.showModal();
-			event?.stopPropagation();
-			window.addEventListener("click", this.onWindowClick, { signal: this.#controller.signal });
-			void this.#ensurePagefind().then(() => {
-				if (this.#dialog?.open) {
-					this.querySelector("input")?.focus();
-				}
-			});
+			return pagefind;
 		};
-
-		closeModal = () => this.#dialog?.close();
-
-		onWindowClick = (event: MouseEvent) => {
-			// check if it's a link
-			const isLink = "href" in (event.target || {});
-			// make sure the click is either a link or outside of the dialog
-			if (
-				isLink ||
-				(document.body.contains(event.target as Node) &&
-					!this.#dialogFrame?.contains(event.target as Node))
-			) {
-				this.closeModal();
-			}
+		const openModal = () => {
+			dialog.showModal();
+			void ensurePagefind().then(() => dialog.open && root.querySelector("input")?.focus());
 		};
-
-		onWindowKeydown = (e: KeyboardEvent) => {
-			if (!this.#dialog) {
-				console.warn("Dialog not found");
-				return;
-			}
-			// check if it's the Control+K or ⌘+K shortcut
-			if ((e.metaKey === true || e.ctrlKey === true) && e.key === "k") {
-				this.#dialog.open ? this.closeModal() : this.openModal();
+		openBtn.disabled = false;
+		openBtn.addEventListener("click", openModal);
+		root.querySelector("[data-close-modal]")?.addEventListener("click", () => dialog.close());
+		dialog.addEventListener("click", (e) => {
+			if (e.target === dialog || (e.target as Element).closest("a[href]")) dialog.close();
+		});
+		window.addEventListener("keydown", (e) => {
+			if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+				dialog.open ? dialog.close() : openModal();
 				e.preventDefault();
 			}
-		};
+		});
 	}
-
-	customElements.define("site-search", SiteSearch);
 </script>

@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { APIContext, InferGetStaticPropsType } from "astro";
@@ -8,46 +8,23 @@ import { getAllPosts } from "@/data/post";
 import { siteConfig } from "@/site.config";
 import { getFormattedDate } from "@/utils/date";
 
-let wasmInitialized = false;
-
-const fontRegularPath = path.resolve("./src/assets/roboto-mono-regular.ttf");
-const fontBoldPath = path.resolve("./src/assets/roboto-mono-700.ttf");
+const font = (file: string, weight: 400 | 700) => ({
+	data: readFileSync(path.resolve("./src/assets", file)),
+	name: "Roboto Mono",
+	style: "normal" as const,
+	weight,
+});
 
 const ogOptions: SatoriOptions = {
-	fonts: [
-		{
-			data: fs.readFileSync(fontRegularPath),
-			name: "Roboto Mono",
-			style: "normal",
-			weight: 400,
-		},
-		{
-			data: fs.readFileSync(fontBoldPath),
-			name: "Roboto Mono",
-			style: "normal",
-			weight: 700,
-		},
-	],
-	height: 630,
 	width: 1200,
+	height: 630,
+	fonts: [font("roboto-mono-regular.ttf", 400), font("roboto-mono-700.ttf", 700)],
 };
 
-const iconPathCandidates = [
-	path.resolve("./public/icons/icon-120.png"),
-	path.resolve("./src/assets/icon-source.png"),
-];
-const wasmPath = path.resolve("./node_modules/@resvg/resvg-wasm/index_bg.wasm");
-const iconPath = iconPathCandidates.find((candidate) => fs.existsSync(candidate));
-
-if (!iconPath) {
-	throw new Error("Missing OG icon. Run `pnpm run icons:build` to generate it.");
-}
-
-if (!fs.existsSync(wasmPath)) {
-	throw new Error("Missing Resvg wasm binary in node_modules.");
-}
-
-const iconDataUri = `data:image/png;base64,${fs.readFileSync(iconPath).toString("base64")}`;
+const iconDataUri = `data:image/png;base64,${readFileSync(path.resolve("./public/icons/icon-120.png")).toString("base64")}`;
+const wasmReady = initWasm(
+	readFileSync(path.resolve("./node_modules/@resvg/resvg-wasm/index_bg.wasm")),
+);
 
 const markup = (title: string, pubDate: string) =>
 	html`<div tw="flex flex-col w-full h-full bg-[#1d1f21] text-[#c9cacc]">
@@ -67,21 +44,11 @@ const markup = (title: string, pubDate: string) =>
 type Props = InferGetStaticPropsType<typeof getStaticPaths>;
 
 export async function GET(context: APIContext) {
-	if (!wasmInitialized) {
-		await initWasm(fs.readFileSync(wasmPath));
-		wasmInitialized = true;
-	}
-
+	await wasmReady;
 	const { pubDate, title } = context.props as Props;
-
-	const postDate = getFormattedDate(pubDate, {
-		month: "long",
-		weekday: "long",
-	});
+	const postDate = getFormattedDate(pubDate, { month: "long", weekday: "long" });
 	const svg = await satori(markup(title, postDate), ogOptions);
-	const resvg = new Resvg(svg);
-	const pngData = resvg.render();
-	const pngBytes = pngData.asPng();
+	const pngBytes = new Resvg(svg).render().asPng();
 	return new Response(pngBytes as unknown as BodyInit, {
 		headers: {
 			"Cache-Control": "public, max-age=31536000, immutable",
@@ -96,9 +63,6 @@ export async function getStaticPaths() {
 		.filter(({ data }) => !data.ogImage)
 		.map((post) => ({
 			params: { slug: post.id },
-			props: {
-				pubDate: post.data.updatedDate ?? post.data.publishDate,
-				title: post.data.title,
-			},
+			props: { pubDate: post.data.updatedDate ?? post.data.publishDate, title: post.data.title },
 		}));
 }

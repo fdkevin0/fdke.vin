@@ -1,135 +1,72 @@
-<theme-toggle class="ms-2 sm:ms-4">
-	<button class="hover:text-accent relative h-9 w-9 cursor-pointer rounded-md p-2" type="button">
-		<span class="sr-only">Theme</span>
-		<svg
-			aria-hidden="true"
-			class="theme-toggle-icon absolute start-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 scale-0 opacity-0 transition-all"
-			data-theme-icon="light"
-			fill="none"
-			focusable="false"
-			id="sun-svg"
-			stroke-width="1.5"
-			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
-		>
-			<path
-				d="M12 18C15.3137 18 18 15.3137 18 12C18 8.68629 15.3137 6 12 6C8.68629 6 6 8.68629 6 12C6 15.3137 8.68629 18 12 18Z"
-				stroke="currentColor"
-				stroke-linecap="round"
-				stroke-linejoin="round"></path>
-			<path d="M22 12L23 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M12 2V1" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"></path>
-			<path d="M12 23V22" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M20 20L19 19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M20 4L19 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M4 20L5 19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M4 4L5 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-			<path d="M1 12L2 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
-			></path>
-		</svg>
-		<svg
-			aria-hidden="true"
-			class="theme-toggle-icon absolute start-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 scale-0 opacity-0 transition-all"
-			data-theme-icon="dark"
-			fill="none"
-			focusable="false"
-			id="moon-svg"
-			stroke="currentColor"
-			stroke-width="1.5"
-			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
-		>
-			<path d="M0 0h24v24H0z" fill="none" stroke="none"></path>
-			<path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z"
-			></path>
-			<path d="M17 4a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2"></path>
-			<path d="M19 11h2m-1 -1v2"></path>
-		</svg>
-		<svg
-			aria-hidden="true"
-			class="theme-toggle-icon absolute start-1/2 top-1/2 h-7 w-7 -translate-x-1/2 -translate-y-1/2 scale-100 opacity-100 transition-all"
-			data-theme-icon="system"
-			fill="none"
-			focusable="false"
-			stroke="currentColor"
-			stroke-width="1.5"
-			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
-		>
-			<rect height="12" rx="2" width="16" x="4" y="5"></rect>
-			<path d="M10 19h4"></path>
-			<path d="M12 17v2"></path>
-		</svg>
-	</button>
-</theme-toggle>
+<button
+	id="theme-toggle"
+	class="hover:text-accent relative ms-2 h-9 w-9 cursor-pointer rounded-md p-2 sm:ms-4"
+	type="button"
+>
+	<span class="sr-only">Theme</span>
+	<svg aria-hidden="true" class="theme-icon" data-theme-icon="light" viewBox="0 0 24 24">
+		<circle cx="12" cy="12" r="6"></circle>
+		<path d="M12 2V1m0 22v-1m10-10h1M1 12h1m18 8-1-1m1-15-1 1M4 20l1-1M4 4l1 1"></path>
+	</svg>
+	<svg aria-hidden="true" class="theme-icon" data-theme-icon="dark" viewBox="0 0 24 24">
+		<path d="M12 3a7.5 7.5 0 0 0 7.92 12.446A9 9 0 1 1 12 3z"></path>
+		<path d="M17 4a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2m2 7h2m-1-1v2"></path>
+	</svg>
+	<svg aria-hidden="true" class="theme-icon" data-theme-icon="system" viewBox="0 0 24 24">
+		<rect height="12" rx="2" width="16" x="4" y="5"></rect>
+		<path d="M10 19h4m-2-2v2"></path>
+	</svg>
+</button>
+
+<style>
+	.theme-icon {
+		position: absolute;
+		inset: 50% auto auto 50%;
+		width: 1.75rem;
+		height: 1.75rem;
+		translate: -50% -50%;
+		scale: 0;
+		opacity: 0;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		transition: all 150ms;
+	}
+	:global(html[data-theme-preference="light"]) [data-theme-icon="light"],
+	:global(html[data-theme-preference="dark"]) [data-theme-icon="dark"],
+	:global(html:not([data-theme-preference="light"]):not([data-theme-preference="dark"]))
+		[data-theme-icon="system"] {
+		scale: 1;
+		opacity: 1;
+	}
+</style>
 
 <script>
 	const THEMES = ["system", "light", "dark"] as const;
-	type ThemeMode = (typeof THEMES)[number];
-
-	class ThemeToggle extends HTMLElement {
-		#getThemePreference(): ThemeMode {
-			const themePreference = document.documentElement.getAttribute("data-theme-preference");
-			return THEMES.includes(themePreference as ThemeMode)
-				? (themePreference as ThemeMode)
-				: "system";
-		}
-
-		#updateButton(button: HTMLButtonElement) {
-			const themePreference = this.#getThemePreference();
-			const activeTheme = document.documentElement.getAttribute("data-theme") || "light";
-			const labelMap: Record<ThemeMode, string> = {
-				system: `Theme: System (${activeTheme})`,
-				light: "Theme: Light",
-				dark: "Theme: Dark",
-			};
-
-			button.setAttribute("aria-label", labelMap[themePreference]);
-			button.setAttribute("title", labelMap[themePreference]);
-			button.dataset.theme = themePreference;
-
-			for (const icon of button.querySelectorAll<HTMLElement>("[data-theme-icon]")) {
-				const isActive = icon.dataset.themeIcon === themePreference;
-				icon.classList.toggle("scale-100", isActive);
-				icon.classList.toggle("opacity-100", isActive);
-				icon.classList.toggle("scale-0", !isActive);
-				icon.classList.toggle("opacity-0", !isActive);
-			}
-		}
-
-		connectedCallback() {
-			const button = this.querySelector<HTMLButtonElement>("button");
-
-			if (!button) {
-				console.warn("Theme Toggle: No button found");
-				return;
-			}
-
-			this.#updateButton(button);
-
-			button.addEventListener("click", () => {
-				const currentTheme = this.#getThemePreference();
-				const nextTheme = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
-				const themeChangeEvent = new CustomEvent("theme-change", {
-					detail: { theme: nextTheme },
-				});
-
-				document.dispatchEvent(themeChangeEvent);
-				this.#updateButton(button);
-			});
-
-			document.addEventListener("theme-change", () => this.#updateButton(button));
-			document.addEventListener("astro:after-swap", () => this.#updateButton(button));
-		}
-	}
-
-	if (!customElements.get("theme-toggle")) {
-		customElements.define("theme-toggle", ThemeToggle);
+	const root = document.documentElement;
+	const btn = document.getElementById("theme-toggle");
+	if (btn) {
+		const pref = () => {
+			const v = root.dataset.themePreference;
+			return v === "light" || v === "dark" ? v : "system";
+		};
+		const sync = () => {
+			const p = pref();
+			const label =
+				p === "system"
+					? `Theme: System (${root.dataset.theme || "light"})`
+					: `Theme: ${p === "light" ? "Light" : "Dark"}`;
+			btn.setAttribute("aria-label", label);
+			btn.title = label;
+			btn.dataset.theme = p;
+		};
+		sync();
+		btn.addEventListener("click", () => {
+			const next = THEMES[(THEMES.indexOf(pref()) + 1) % THEMES.length];
+			document.dispatchEvent(new CustomEvent("theme-change", { detail: { theme: next } }));
+		});
+		document.addEventListener("theme-change", sync);
 	}
 </script>

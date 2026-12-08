@@ -1,70 +1,41 @@
 import { type CollectionEntry, getCollection } from "astro:content";
 import { DEFAULT_SITE_LANG, type SiteLang } from "@/lib/i18n";
-import {
-	resolvePostBySlug,
-	resolvePostsByLang,
-	resolveTranslationsByLang,
-	validatePosts,
-} from "@/lib/post";
+import { resolvePostsByLang, validatePosts } from "@/lib/post";
 
-/** filter out draft posts based on the environment */
-export async function getAllPosts(lang?: SiteLang): Promise<CollectionEntry<"post">[]> {
-	const posts = await getCollection("post", ({ data }) => {
-		const draftAllowed = import.meta.env.PROD ? !data.draft : true;
-		return draftAllowed && (lang ? data.lang === lang : true);
-	});
+export async function getAllPosts(): Promise<CollectionEntry<"post">[]> {
+	const posts = await getCollection("post", ({ data }) =>
+		import.meta.env.PROD ? !data.draft : true,
+	);
 	return validatePosts(posts);
 }
 
 export async function getPostsByLang(lang: SiteLang = DEFAULT_SITE_LANG) {
-	return resolvePostsByLang(await getAllPosts(), lang);
+	return resolvePostsByLang(await getAllPosts(), lang).sort(
+		(a, b) => b.data.publishDate.getTime() - a.data.publishDate.getTime(),
+	);
 }
 
-export async function getPostBySlug(lang: SiteLang, slug: string) {
-	return resolvePostBySlug(await getAllPosts(), lang, slug);
-}
-
-export async function getPostTranslationsByLang(post: CollectionEntry<"post">) {
-	return resolveTranslationsByLang(await getAllPosts(), post);
-}
-
-/** Get tag metadata by tag name */
 export async function getTagMeta(tag: string): Promise<CollectionEntry<"tag"> | undefined> {
-	const tagEntries = await getCollection("tag", (entry) => {
-		return entry.id === tag;
-	});
-	return tagEntries[0];
+	return (await getCollection("tag", (entry) => entry.id === tag))[0];
 }
 
-/** groups posts by year (based on option siteConfig.sortPostsByUpdatedDate), using the year as the key
- *  Note: This function doesn't filter draft posts, pass it the result of getAllPosts above to do so.
- */
-export function groupPostsByYear(posts: CollectionEntry<"post">[]) {
-	return Object.groupBy(posts, (post) => post.data.publishDate.getFullYear().toString());
+export function paginate<T>(items: T[], page: number, pageSize = 10) {
+	const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+	if (page < 1 || page > totalPages) return null;
+	return { items: items.slice((page - 1) * pageSize, page * pageSize), totalPages };
 }
 
-/** returns all tags created from posts (inc duplicate tags)
- *  Note: This function doesn't filter draft posts, pass it the result of getAllPosts above to do so.
- *  */
-export function getAllTags(posts: CollectionEntry<"post">[]) {
-	return posts.flatMap((post) => [...post.data.tags]);
-}
+export const groupPostsByYear = (posts: CollectionEntry<"post">[]) =>
+	Object.groupBy(posts, (post) => post.data.publishDate.getFullYear().toString());
 
-/** returns all unique tags created from posts
- *  Note: This function doesn't filter draft posts, pass it the result of getAllPosts above to do so.
- *  */
-export function getUniqueTags(posts: CollectionEntry<"post">[]) {
-	return [...new Set(getAllTags(posts))];
-}
+export const getUniqueTags = (posts: CollectionEntry<"post">[]) => [
+	...new Set(posts.flatMap((post) => post.data.tags)),
+];
 
-/** returns a count of each unique tag - [[tagName, count], ...]
- *  Note: This function doesn't filter draft posts, pass it the result of getAllPosts above to do so.
- *  */
 export function getUniqueTagsWithCount(posts: CollectionEntry<"post">[]): [string, number][] {
-	return [
-		...getAllTags(posts).reduce(
-			(acc, t) => acc.set(t, (acc.get(t) ?? 0) + 1),
-			new Map<string, number>(),
-		),
-	].sort((a, b) => b[1] - a[1]);
+	const counts = new Map<string, number>();
+	for (const post of posts) {
+		for (const tag of post.data.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+	}
+	return [...counts].sort((a, b) => b[1] - a[1]);
 }

@@ -19,8 +19,6 @@ const { as: Tag = "div", explicitLanguage = false, post, withDesc = false } = As
 />
 <Tag>
 	{post.data.draft && <span class="text-red-500">(Draft) </span>}
-	<a class="cactus-link" href={getPostPath(post, explicitLanguage)}>
-		{post.data.title}
-	</a>
+	<a class="cactus-link" href={getPostPath(post, explicitLanguage)}>{post.data.title}</a>
 </Tag>
 {withDesc && <q class="line-clamp-3 italic">{post.data.description}</q>}

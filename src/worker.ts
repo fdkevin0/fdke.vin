@@ -1,8 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { handle } from "@astrojs/cloudflare/handler";
 import type { Message as FedifyMessage } from "@fedify/fedify";
-import { AP_DELIVERY_QUEUE_NAME } from "@/lib/ap/config";
-import type { AlbumFinalizeMessage } from "@/lib/ap/types";
+import { type AlbumFinalizeMessage, AP_DELIVERY_QUEUE_NAME, AP_USERNAME } from "@/lib/ap/storage";
 import { BOC_POLL_CRON, pollBocRates } from "@/lib/api/exchange/poll";
 import { getErrorMessage } from "@/lib/api/http";
 import { getEdgeCache } from "@/lib/cloudflare-runtime";
@@ -14,14 +13,17 @@ import {
 	triggerFeedRun,
 } from "@/lib/feed/coordinator";
 import { processFeedFetchMessage } from "@/lib/feed/ingest";
-import type { FeedEnv } from "@/lib/feed/runtime";
-import type { FeedAiMessage, FeedFetchMessage, FeedRunState } from "@/lib/feed/types";
-import { RSS_AI_QUEUE_NAME, RSS_FETCH_QUEUE_NAME } from "@/lib/feed/types";
+import {
+	type FeedAiMessage,
+	type FeedFetchMessage,
+	type FeedRunState,
+	RSS_AI_QUEUE_NAME,
+	RSS_FETCH_QUEUE_NAME,
+} from "@/lib/feed/types";
 import { handleLookupHostRequest, LOOKUP_HOST } from "@/lib/network/handler";
 
 const QUEUE_CONCURRENCY = 4;
-
-const AP_EXACT_OR_PREFIX_PATHS = [
+const AP_PREFIXES = [
 	"/.well-known/webfinger",
 	"/.well-known/nodeinfo",
 	"/nodeinfo",
@@ -29,8 +31,7 @@ const AP_EXACT_OR_PREFIX_PATHS = [
 	"/users",
 	"/inbox",
 ] as const;
-
-const AP_ACCEPT_MEDIA_TYPES = [
+const AP_ACCEPT = [
 	"application/activity+json",
 	"application/ld+json",
 	"application/jrd+json",
@@ -39,35 +40,22 @@ const AP_ACCEPT_MEDIA_TYPES = [
 let cachedFederation: ReturnType<typeof import("@/lib/ap/federation").createFederation> | null =
 	null;
 
-function getFederation(env: FeedEnv) {
-	if (!cachedFederation) {
-		cachedFederation = import("@/lib/ap/federation")
-			.then(({ createFederation }) => createFederation(env))
-			.catch((error) => {
-				cachedFederation = null;
-				throw error;
-			});
-	}
+function getFederation(env: Env) {
+	cachedFederation ??= import("@/lib/ap/federation")
+		.then(({ createFederation }) => createFederation(env))
+		.catch((error) => {
+			cachedFederation = null;
+			throw error;
+		});
 	return cachedFederation;
 }
 
-/**
- * Decide whether a request belongs to Fedify before importing the ActivityPub
- * bundle. Non-AP traffic goes straight to Astro without loading Fedify.
- */
+/** Route only ActivityPub traffic to Fedify so regular pages never load the AP bundle. */
 function shouldRouteToFederation(request: Request, pathname: string): boolean {
-	for (const prefix of AP_EXACT_OR_PREFIX_PATHS) {
-		if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
-			return true;
-		}
-	}
-
-	if (pathname.startsWith("/notes/")) {
-		const accept = request.headers.get("accept")?.toLowerCase() ?? "";
-		return AP_ACCEPT_MEDIA_TYPES.some((mediaType) => accept.includes(mediaType));
-	}
-
-	return false;
+	if (AP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return true;
+	if (!pathname.startsWith("/notes/")) return false;
+	const accept = request.headers.get("accept")?.toLowerCase() ?? "";
+	return AP_ACCEPT.some((type) => accept.includes(type));
 }
 
 async function runWithConcurrency<T>(
@@ -76,32 +64,22 @@ async function runWithConcurrency<T>(
 	worker: (item: T) => Promise<void>,
 ): Promise<void> {
 	let cursor = 0;
-	const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
-		while (cursor < items.length) {
-			const index = cursor++;
-			await worker(items[index] as T);
-		}
-	});
-	await Promise.allSettled(runners);
+	await Promise.allSettled(
+		Array.from({ length: Math.min(limit, items.length) }, async () => {
+			while (cursor < items.length) await worker(items[cursor++] as T);
+		}),
+	);
 }
 
-export class FeedCoordinator extends DurableObject<FeedEnv> {
-	async startRun(options: {
-		trigger: FeedRunState["trigger"];
-		triggeredByEmail: string | null;
-	}): Promise<FeedRunState> {
+export class FeedCoordinator extends DurableObject<Env> {
+	startRun(options: { trigger: FeedRunState["trigger"]; triggeredByEmail: string | null }) {
 		return startRun(this.ctx, this.env, options);
 	}
-
-	async completeRunFeed(payload: {
-		runId: string;
-		ok: boolean;
-	}): Promise<(FeedRunState & { completed?: boolean }) | null> {
+	completeRunFeed(payload: { runId: string; ok: boolean }) {
 		return completeRunFeed(this.ctx, payload);
 	}
-
-	override async alarm(): Promise<void> {
-		await recoverTimedOutRun(this.ctx);
+	override alarm() {
+		return recoverTimedOutRun(this.ctx);
 	}
 }
 
@@ -109,9 +87,7 @@ export default {
 	async fetch(request, env, ctx): Promise<Response> {
 		const { hostname, pathname } = new URL(request.url);
 
-		// The lookup host is answered before Astro sees the request: it uses none
-		// of the site's pipeline — no auth, no i18n, no page routing — and it is
-		// the one endpoint here that scripts poll. See `docs/network.md`.
+		// Short-circuit the lookup host before Astro (no auth, i18n, or page routing). See `docs/network.md`.
 		if (hostname === LOOKUP_HOST) {
 			return handleLookupHostRequest(request, {
 				token: env.RADAR_API_TOKEN,
@@ -120,19 +96,20 @@ export default {
 			});
 		}
 
-		if (!shouldRouteToFederation(request, pathname)) {
-			return handle(request, env, ctx);
+		if (pathname === "/followers" || pathname === "/outbox") {
+			return Response.redirect(new URL(`/users/${AP_USERNAME}${pathname}`, request.url), 308);
 		}
 
-		const federation = await getFederation(env);
-		return federation.fetch(request, {
+		const fallback = (req: Request) => handle(req, env, ctx);
+		if (!shouldRouteToFederation(request, pathname)) return fallback(request);
+
+		return (await getFederation(env)).fetch(request, {
 			contextData: env,
-			onNotFound: (fallbackRequest) => handle(fallbackRequest, env, ctx),
-			onNotAcceptable: (fallbackRequest) => handle(fallbackRequest, env, ctx),
+			onNotFound: fallback,
+			onNotAcceptable: fallback,
 		});
 	},
 	async scheduled(controller, env, _ctx): Promise<void> {
-		// Two crons share this handler; `controller.cron` is the expression that fired.
 		if (controller.cron === BOC_POLL_CRON) {
 			const result = await pollBocRates(env);
 			console.log(
@@ -142,7 +119,6 @@ export default {
 			);
 			return;
 		}
-
 		await triggerFeedRun(env, "cron", null);
 	},
 	async queue(batch, env, _ctx): Promise<void> {
@@ -151,13 +127,12 @@ export default {
 				if (batch.queue === RSS_FETCH_QUEUE_NAME) {
 					await processFeedFetchMessage(env, message.body as FeedFetchMessage);
 				} else if (batch.queue === RSS_AI_QUEUE_NAME) {
-					const body = message.body as FeedAiMessage;
-					await processAiMessage(env, body.itemId);
+					await processAiMessage(env, (message.body as FeedAiMessage).itemId);
 				} else if (batch.queue === AP_DELIVERY_QUEUE_NAME) {
 					const body = message.body as FedifyMessage | AlbumFinalizeMessage;
 					if ("kind" in body && body.kind === "AlbumFinalize") {
-						const { processAlbumFinalizeMessage } = await import("@/lib/ap/ingest");
-						await processAlbumFinalizeMessage(env, body as AlbumFinalizeMessage);
+						const { processAlbumFinalizeMessage } = await import("@/lib/ap/telegram");
+						await processAlbumFinalizeMessage(env, body);
 					} else {
 						const { processFederationMessage } = await import("@/lib/ap/federation");
 						await processFederationMessage(env, body as FedifyMessage);
@@ -173,4 +148,4 @@ export default {
 			}
 		});
 	},
-} satisfies ExportedHandler<FeedEnv>;
+} satisfies ExportedHandler<Env>;

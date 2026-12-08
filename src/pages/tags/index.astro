@@ -1,45 +1,23 @@
 ---
 import { getPostsByLang, getUniqueTagsWithCount } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
-import {
-	getBlogRssPath,
-	getRequestSiteLang,
-	getSiteLangMeta,
-	getSiteLanguageOptions,
-	getSiteUrlWithLang,
-	getTagPath,
-	hasExplicitSiteLang,
-	SITE_LANGS,
-} from "@/lib/i18n";
+import { getRequestSiteLang, getTagPath, hasExplicitSiteLang } from "@/lib/i18n";
 
 export const prerender = false;
 
 const blogLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
 const explicitLang = hasExplicitSiteLang(Astro.url);
-const allPosts = await getPostsByLang(blogLang);
-const allTags = getUniqueTagsWithCount(allPosts);
-const langMeta = getSiteLangMeta(blogLang);
-
-const meta = {
-	blogLanguage: blogLang,
-	blogLanguageOptions: getSiteLanguageOptions(
-		Object.fromEntries(
-			SITE_LANGS.map((lang) => [lang, { href: getSiteUrlWithLang(Astro.url, lang) }]),
-		),
-	).map((option) => ({
-		href: option.href,
-		label: option.meta.label,
-		lang: option.lang,
-	})),
-	description: "A list of all the topics I've written about in my posts",
-	lang: langMeta.htmlLang,
-	ogLocale: langMeta.ogLocale,
-	rssHref: getBlogRssPath(blogLang, explicitLang),
-	title: "All Tags",
-};
+const allTags = getUniqueTagsWithCount(await getPostsByLang(blogLang));
 ---
 
-<PageLayout meta={meta}>
+<PageLayout
+	meta={{
+		blogLanguage: blogLang,
+		description: "A list of all the topics I've written about in my posts",
+		showLanguageSwitcher: true,
+		title: "All Tags",
+	}}
+>
 	<h1 class="title mb-6">Tags</h1>
 	{
 		allTags.length > 0 ? (

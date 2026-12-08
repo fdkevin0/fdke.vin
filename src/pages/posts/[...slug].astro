@@ -3,24 +3,25 @@ import { type CollectionEntry, render } from "astro:content";
 import type { MarkdownHeading } from "astro";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
-import { getAllPosts, getPostsByLang, getUniqueTags, groupPostsByYear } from "@/data/post";
+import {
+	getAllPosts,
+	getPostsByLang,
+	getUniqueTags,
+	groupPostsByYear,
+	paginate,
+} from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
 import PostLayout from "@/layouts/BlogPost.astro";
 import {
 	getBlogRssPath,
 	getPostsPath,
 	getRequestSiteLang,
-	getSiteLangMeta,
-	getSiteLanguageOptions,
-	getSiteUrlWithLang,
 	getTagPath,
 	getTagsIndexPath,
 	hasExplicitSiteLang,
-	SITE_LANGS,
 	type SiteLang,
 } from "@/lib/i18n";
 import { resolvePostBySlug, resolveTranslationsByLang } from "@/lib/post";
-import { collectionDateSort } from "@/utils/date";
 
 export const prerender = false;
 
@@ -32,9 +33,9 @@ const isListing = slugParam === undefined || /^\d+$/.test(slugParam);
 let pageContent:
 	| {
 			groupedByYear: ReturnType<typeof groupPostsByYear>;
-			pageNumber: number;
-			paginationProps: Record<string, unknown>;
-			pinnedPosts: Awaited<ReturnType<typeof getPostsByLang>>;
+			page: number;
+			totalPages: number;
+			pinnedPosts: CollectionEntry<"post">[];
 			type: "listing";
 			uniqueTags: string[];
 	  }
@@ -48,73 +49,33 @@ let pageContent:
 	  };
 
 if (isListing) {
-	const MAX_POSTS_PER_PAGE = 10;
-	const MAX_TAGS = 7;
-	const MAX_PINNED_POSTS = 3;
-	const pageNumber = slugParam ? Number.parseInt(slugParam, 10) : 1;
-	const allPosts = (await getPostsByLang(blogLang)).sort(collectionDateSort);
-	const totalPages = Math.max(1, Math.ceil(allPosts.length / MAX_POSTS_PER_PAGE));
-
-	if (pageNumber < 1 || pageNumber > totalPages) {
-		return Astro.rewrite("/404");
-	}
-
-	const pagePosts = allPosts.slice(
-		(pageNumber - 1) * MAX_POSTS_PER_PAGE,
-		pageNumber * MAX_POSTS_PER_PAGE,
-	);
+	const page = slugParam ? Number.parseInt(slugParam, 10) : 1;
+	const allPosts = await getPostsByLang(blogLang);
+	const paged = paginate(allPosts, page);
+	if (!paged) return Astro.rewrite("/404");
 	pageContent = {
-		groupedByYear: groupPostsByYear(pagePosts),
-		pageNumber,
-		paginationProps: {
-			...(pageNumber > 1 && {
-				prevUrl: {
-					text: "← Previous Page",
-					url: getPostsPath(blogLang, pageNumber - 1, explicitLang),
-				},
-			}),
-			...(pageNumber < totalPages && {
-				nextUrl: {
-					text: "Next Page →",
-					url: getPostsPath(blogLang, pageNumber + 1, explicitLang),
-				},
-			}),
-		},
-		pinnedPosts: allPosts.filter((p) => p.data.pinned).slice(0, MAX_PINNED_POSTS),
+		groupedByYear: groupPostsByYear(paged.items),
+		page,
+		totalPages: paged.totalPages,
+		pinnedPosts: allPosts.filter((p) => p.data.pinned).slice(0, 3),
 		type: "listing",
-		uniqueTags: getUniqueTags(allPosts).slice(0, MAX_TAGS),
+		uniqueTags: getUniqueTags(allPosts).slice(0, 7),
 	};
 } else {
 	const allPosts = await getAllPosts();
 	const post = resolvePostBySlug(allPosts, blogLang, slugParam);
-
-	if (!post) {
-		return Astro.rewrite("/404");
-	}
-
+	if (!post) return Astro.rewrite("/404");
 	const { Content, headings, remarkPluginFrontmatter } = await render(post);
-	const translations = resolveTranslationsByLang(allPosts, post);
-	pageContent = { Content, headings, post, remarkPluginFrontmatter, translations, type: "post" };
+	pageContent = {
+		Content,
+		headings,
+		post,
+		remarkPluginFrontmatter,
+		translations: resolveTranslationsByLang(allPosts, post),
+		type: "post",
+	};
 }
 
-const langMeta = getSiteLangMeta(blogLang);
-const meta = {
-	blogLanguage: blogLang,
-	blogLanguageOptions: getSiteLanguageOptions(
-		Object.fromEntries(
-			SITE_LANGS.map((lang) => [lang, { href: getSiteUrlWithLang(Astro.url, lang) }]),
-		),
-	).map((option) => ({
-		href: option.href,
-		label: option.meta.label,
-		lang: option.lang,
-	})),
-	description: "Read my collection of posts and the things that interest me",
-	lang: langMeta.htmlLang,
-	ogLocale: langMeta.ogLocale,
-	rssHref: getBlogRssPath(blogLang, explicitLang),
-	title: "Posts",
-};
 const descYearKeys =
 	pageContent.type === "listing"
 		? Object.keys(pageContent.groupedByYear).sort((a, b) => +b - +a)
@@ -132,7 +93,14 @@ const descYearKeys =
 			<pageContent.Content />
 		</PostLayout>
 	) : (
-		<PageLayout meta={meta}>
+		<PageLayout
+			meta={{
+				blogLanguage: blogLang,
+				description: "Read my collection of posts and the things that interest me",
+				showLanguageSwitcher: true,
+				title: "Posts",
+			}}
+		>
 			<div class="mb-12 flex items-center gap-3">
 				<h1 class="title">Posts</h1>
 				<a class="text-accent" href={getBlogRssPath(blogLang, explicitLang)} target="_blank">
@@ -143,19 +111,20 @@ const descYearKeys =
 						fill="none"
 						focusable="false"
 						stroke="currentColor"
+						stroke-linecap="round"
+						stroke-linejoin="round"
 						stroke-width="1.5"
 						viewBox="0 0 24 24"
-						xmlns="http://www.w3.org/2000/svg"
 					>
-						<path d="M5 3a16 16 0 0 1 16 16" stroke-linecap="round" stroke-linejoin="round" />
-						<path d="M5 11a8 8 0 0 1 8 8" stroke-linecap="round" stroke-linejoin="round" />
+						<path d="M5 3a16 16 0 0 1 16 16" />
+						<path d="M5 11a8 8 0 0 1 8 8" />
 						<circle cx="6" cy="18" r="1.5" fill="currentColor" />
 					</svg>
 				</a>
 			</div>
 			<div class="grid sm:grid-cols-[3fr_1fr] sm:gap-x-8 sm:gap-y-16">
 				<div>
-					{pageContent.pageNumber === 1 && pageContent.pinnedPosts.length > 0 && (
+					{pageContent.page === 1 && pageContent.pinnedPosts.length > 0 && (
 						<section class="mb-16">
 							<h2 class="title mb-6 text-xl">Pinned Posts</h2>
 							<ul class="space-y-4" role="list">
@@ -182,7 +151,11 @@ const descYearKeys =
 							</ul>
 						</section>
 					))}
-					<Pagination {...pageContent.paginationProps} />
+					<Pagination
+						page={pageContent.page}
+						totalPages={pageContent.totalPages}
+						hrefForPage={(p) => getPostsPath(blogLang, p, explicitLang)}
+					/>
 				</div>
 				{!!pageContent.uniqueTags.length && (
 					<aside>

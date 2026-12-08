@@ -1,68 +1,30 @@
-/**
- * Cloudflare's DoH endpoint, in its JSON flavour.
- *
- * Radar cannot do this: its DNS datasets are aggregated, anonymized trends
- * over 1.1.1.1 traffic, not a resolver — there is no Radar endpoint that
- * answers "what does this name resolve to". See `docs/network.md`.
- * Resolution therefore goes straight to 1.1.1.1, which needs no token
- * and spends no Radar budget.
- */
+/** Direct DoH to 1.1.1.1 — Radar has no live DNS resolver endpoint. */
 const DOH_URL = "https://1.1.1.1/dns-query";
-const DOH_TIMEOUT_MS = 10_000;
-
-/** A and AAAA, so a hostname lookup reports both families in one answer. */
 const RECORD_TYPES = [
 	["A", 1],
 	["AAAA", 28],
 ] as const;
 
-interface DohAnswer {
-	name?: string;
-	type?: number;
-	data?: string;
-}
-
-interface DohResponse {
-	Status?: number;
-	Answer?: DohAnswer[];
-}
-
-export interface ResolveOptions {
-	fetchImpl?: typeof fetch | undefined;
-}
-
-/**
- * Resolve a hostname to its A and AAAA addresses.
- *
- * Returns an empty array when the name exists but has no address records, and
- * when it does not exist at all — the caller reports both as "nothing to
- * profile", which is the same answer from the user's side.
- */
 export async function resolveHostname(
 	hostname: string,
-	options: ResolveOptions = {},
+	options: { fetchImpl?: typeof fetch | undefined } = {},
 ): Promise<string[]> {
 	const doFetch = options.fetchImpl ?? fetch;
-
 	const answers = await Promise.all(
-		RECORD_TYPES.map(async ([type, number]) => {
-			const url = new URL(DOH_URL);
-			url.searchParams.set("name", hostname);
-			url.searchParams.set("type", type);
-
-			const response = await doFetch(url.toString(), {
+		RECORD_TYPES.map(async ([type, num]) => {
+			const url = `${DOH_URL}?name=${encodeURIComponent(hostname)}&type=${type}`;
+			const response = await doFetch(url, {
 				headers: { Accept: "application/dns-json" },
-				signal: AbortSignal.timeout(DOH_TIMEOUT_MS),
+				signal: AbortSignal.timeout(10_000),
 			});
 			if (!response.ok) return [];
-
-			const body = (await response.json().catch(() => null)) as DohResponse | null;
+			const body = (await response.json().catch(() => null)) as {
+				Answer?: { type?: number; data?: string }[];
+			} | null;
 			return (body?.Answer ?? [])
-				.filter((answer) => answer.type === number)
-				.map((answer) => answer.data)
-				.filter((data): data is string => typeof data === "string");
+				.filter((answer) => answer.type === num && typeof answer.data === "string")
+				.map((answer) => answer.data as string);
 		}),
 	);
-
 	return [...new Set(answers.flat())];
 }
