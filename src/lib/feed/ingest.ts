@@ -2,15 +2,11 @@ import { type Opml, parseOpml } from "feedsmith";
 import { getErrorMessage, HttpError, logApiError, parseHttpUrl } from "@/lib/api/http";
 import type { CloudflareAccessUser } from "@/lib/cloudflare-access";
 import { getFeedCoordinator } from "@/lib/feed/coordinator";
-import {
-	extractFeedDocument,
-	fetchFeedText,
-	resolveFeedSourceMetadata,
-} from "@/lib/feed/extractor";
+import { extractFeedDocument, fetchFeedText, resolveHttpUrl } from "@/lib/feed/extractor";
 import type { FeedSourceCreateInput } from "@/lib/feed/request";
 import {
 	createFeedSource,
-	listFeedSources,
+	FEED_SOURCE_INSERT_COLUMNS,
 	recordFeedFetchResult,
 	sendQueueBatches,
 	upsertFeedEntries,
@@ -25,13 +21,16 @@ export async function createAndEnqueueFeedSource(
 	input: FeedSourceCreateInput,
 	user: CloudflareAccessUser,
 ): Promise<FeedSource> {
-	const metadata = await resolveFeedSourceMetadata(input.feedUrl);
+	const doc = extractFeedDocument(await fetchFeedText(input.feedUrl), { baseUrl: input.feedUrl });
+	const title = doc.title?.trim();
+	if (!title) throw new HttpError(400, "Feed did not provide a title");
+
 	const feed = await createFeedSource(
 		env,
 		{
-			title: metadata.title,
+			title,
 			feedUrl: input.feedUrl,
-			siteUrl: metadata.siteUrl,
+			siteUrl: resolveHttpUrl(doc.link, input.feedUrl) ?? null,
 			isActive: input.isActive,
 			aiTranslationEnabled: input.aiTranslationEnabled,
 		},
@@ -49,26 +48,20 @@ export async function createAndEnqueueFeedSource(
 
 export async function processFeedFetchMessage(env: Env, message: FeedFetchMessage): Promise<void> {
 	let ok = false;
-
 	try {
 		const feed = extractFeedDocument(await fetchFeedText(message.feedUrl), {
 			baseUrl: message.feedUrl,
 		});
-		if (feed.entries.length === 0) {
-			throw new Error("Feed does not contain supported item nodes");
-		}
+		if (feed.entries.length === 0) throw new Error("Feed does not contain supported item nodes");
 
-		const savedEntries = await upsertFeedEntries(env, {
+		const saved = await upsertFeedEntries(env, {
 			feedId: message.feedId,
 			aiTranslationEnabled: message.aiTranslationEnabled,
 			entries: feed.entries.slice(0, MAX_ENTRIES_PER_FETCH),
 		});
-
 		await sendQueueBatches(
 			env.RSS_AI_QUEUE,
-			savedEntries
-				.filter((saved) => saved.shouldQueueAi)
-				.map((saved) => ({ itemId: saved.itemId })),
+			saved.filter((s) => s.shouldQueueAi).map(({ itemId }) => ({ itemId })),
 		);
 		await recordFeedFetchResult(env, message.feedId);
 		ok = true;
@@ -82,7 +75,7 @@ export async function processFeedFetchMessage(env: Env, message: FeedFetchMessag
 	}
 }
 
-interface OpmlFeedCandidate {
+interface OpmlCandidate {
 	feedUrl: string;
 	title: string;
 	siteUrl: string | null;
@@ -90,7 +83,7 @@ interface OpmlFeedCandidate {
 
 function collectOpmlFeeds(
 	outlines: readonly Opml.Outline<string>[] | undefined,
-	seen: Map<string, OpmlFeedCandidate>,
+	seen: Map<string, OpmlCandidate>,
 ): void {
 	if (!outlines) return;
 	for (const outline of outlines) {
@@ -111,9 +104,7 @@ export async function importOpmlFeeds(
 	xml: string,
 	user: CloudflareAccessUser,
 ): Promise<{ imported: number; skipped: number; failed: number }> {
-	if (!xml.trim()) {
-		throw new HttpError(400, "Missing OPML content");
-	}
+	if (!xml.trim()) throw new HttpError(400, "Missing OPML content");
 	if (new TextEncoder().encode(xml).byteLength > MAX_OPML_BYTES) {
 		throw new HttpError(413, "OPML file exceeded maximum size limit");
 	}
@@ -125,58 +116,51 @@ export async function importOpmlFeeds(
 		throw new HttpError(400, "Invalid OPML file");
 	}
 
-	const candidates = new Map<string, OpmlFeedCandidate>();
+	const candidates = new Map<string, OpmlCandidate>();
 	collectOpmlFeeds(document.body?.outlines, candidates);
-	if (candidates.size === 0) {
-		throw new HttpError(400, "No valid feed URLs found in OPML");
-	}
+	if (candidates.size === 0) throw new HttpError(400, "No valid feed URLs found in OPML");
 
-	const existing = await listFeedSources(env);
-	const knownUrls = new Set(
-		existing.map((feed) => parseHttpUrl(feed.feedUrl.trim()) ?? feed.feedUrl).filter(Boolean),
-	);
-
+	const now = new Date().toISOString();
+	const items = [...candidates.values()];
+	const queuedMessages: FeedFetchMessage[] = [];
 	let imported = 0;
 	let skipped = 0;
 	let failed = 0;
-	const queuedMessages: FeedFetchMessage[] = [];
 
-	for (const candidate of candidates.values()) {
-		if (knownUrls.has(candidate.feedUrl)) {
-			skipped += 1;
-			continue;
-		}
-		try {
-			const feed = await createFeedSource(
-				env,
-				{
-					title: candidate.title,
-					feedUrl: candidate.feedUrl,
-					siteUrl: candidate.siteUrl,
-					isActive: true,
+	try {
+		const sql = `INSERT OR IGNORE INTO rss_feeds (${FEED_SOURCE_INSERT_COLUMNS})
+			VALUES (?, ?, ?, ?, 1, 1, NULL, NULL, ?, ?, ?, ?)
+			RETURNING id, feed_url AS feedUrl`;
+		const results = await env.DATABASE.batch<{ id: string; feedUrl: string }>(
+			items.map((c) =>
+				env.DATABASE.prepare(sql).bind(
+					crypto.randomUUID(),
+					c.title,
+					c.feedUrl,
+					c.siteUrl,
+					now,
+					now,
+					user.email,
+					user.email,
+				),
+			),
+		);
+		for (const res of results) {
+			const row = res.results?.[0];
+			if (row) {
+				imported += 1;
+				queuedMessages.push({
+					feedId: row.id,
+					feedUrl: row.feedUrl,
 					aiTranslationEnabled: true,
-				},
-				user,
-			);
-			imported += 1;
-			knownUrls.add(candidate.feedUrl);
-			queuedMessages.push({
-				feedId: feed.id,
-				feedUrl: feed.feedUrl,
-				aiTranslationEnabled: feed.aiTranslationEnabled,
-			});
-		} catch (error) {
-			if (error instanceof HttpError && error.status === 409) {
-				skipped += 1;
-				knownUrls.add(candidate.feedUrl);
-			} else {
-				failed += 1;
-				logApiError("feed.import-opml.item", error, {
-					user: user.email,
-					feedUrl: candidate.feedUrl,
 				});
+			} else {
+				skipped += 1;
 			}
 		}
+	} catch (error) {
+		failed = items.length;
+		logApiError("feed.import-opml.batch", error, { user: user.email, count: items.length });
 	}
 
 	await sendQueueBatches(env.RSS_FETCH_QUEUE, queuedMessages);

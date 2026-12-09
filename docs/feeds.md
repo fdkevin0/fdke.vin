@@ -2,7 +2,7 @@
 
 ## Site feeds
 
-A **Site feed** publishes this site's own content. [src/lib/rss.ts](../src/lib/rss.ts) builds the blog feed at `/rss.xml` and the Notes feed at `/notes/rss.xml`. Blog feeds use [Post resolution](content.md#translation-selection); Notes come from [ActivityPub storage](activitypub.md).
+A **Site feed** publishes this site's own content. [rss.xml.ts](../src/pages/rss.xml.ts) builds the blog feed at `/rss.xml` and [notes/rss.xml.ts](../src/pages/notes/rss.xml.ts) builds the Notes feed at `/notes/rss.xml`. Blog feeds use [Post resolution](content.md#translation-selection); Notes come from [ActivityPub storage](activitypub.md).
 
 ## Feed aggregator and `/reading`
 

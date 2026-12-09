@@ -3,23 +3,21 @@ import CopyButton from "./CopyButton.astro";
 
 interface Props {
 	code: string;
-	lang?: string;
-	title?: string;
-	copyValue?: string;
-	copyLabel?: string;
-	copyable?: boolean;
+	lang?: string | undefined;
+	title?: string | undefined;
+	copyValue?: string | undefined;
+	copyLabel?: string | undefined;
+	copyable?: boolean | undefined;
 }
-
-const { code, lang, title, copyValue, copyLabel = "Copy", copyable } = Astro.props;
-const canCopy = copyable ?? Boolean(copyValue);
+const { code, lang, title, copyValue = code, copyLabel = "Copy", copyable = true } = Astro.props;
 ---
 
 <div class="border-global-text/20 overflow-hidden rounded border">
 	{
-		(title || canCopy) && (
+		(title || copyable) && (
 			<div class="border-global-text/20 flex items-center justify-between gap-3 border-b px-3 py-2">
 				{title ? <p class="text-global-text/75 truncate text-xs">{title}</p> : <span />}
-				{canCopy && <CopyButton value={copyValue ?? ""} label={copyLabel} variant="text" />}
+				{copyable && <CopyButton value={copyValue} label={copyLabel} variant="text" />}
 			</div>
 		)
 	}

@@ -2,6 +2,7 @@ import { ulid } from "ulid";
 import { z } from "zod";
 import { sendNoteActivity } from "@/lib/ap/federation";
 import * as store from "@/lib/ap/storage";
+import { dbAll, dbFirst, dbRun } from "@/lib/db";
 
 export const ALBUM_DEBOUNCE_MS = 3_000;
 
@@ -16,8 +17,7 @@ const entitySchema = z.looseObject({
 const messageSchema = z.looseObject({
 	message_id: z.number().int(),
 	date: z.number(),
-	edit_date: z.number().optional(),
-	chat: z.looseObject({ id: z.number(), type: z.string(), title: z.string().optional() }),
+	chat: z.looseObject({ id: z.number() }),
 	text: z.string().optional(),
 	entities: z.array(entitySchema).optional(),
 	caption: z.string().optional(),
@@ -29,7 +29,6 @@ const messageSchema = z.looseObject({
 				file_unique_id: z.string(),
 				width: z.number(),
 				height: z.number(),
-				file_size: z.number().optional(),
 			}),
 		)
 		.optional(),
@@ -42,10 +41,9 @@ export const telegramUpdateSchema = z.looseObject({
 	edited_channel_post: messageSchema.optional(),
 });
 
-export type TelegramMessageEntity = z.infer<typeof entitySchema>;
 export type TelegramUpdate = z.infer<typeof telegramUpdateSchema>;
 
-export interface ParsedPhoto {
+interface PhotoMeta {
 	fileId: string;
 	fileUniqueId: string;
 	mediaType: string;
@@ -53,40 +51,28 @@ export interface ParsedPhoto {
 	height: number;
 }
 
-export interface ParsedNoteInput {
+export interface PendingAlbumPhoto extends PhotoMeta {
+	id: string;
+	groupId: string;
 	chatId: number;
 	messageId: number;
 	content: string;
-	publishDate: Date;
-	photo?: ParsedPhoto;
-	mediaGroupId?: string;
-}
-
-export type ChannelUpdateResult =
-	{ kind: "ignore" } | ({ kind: "create" | "update" } & ParsedNoteInput);
-
-export type IngestOutcome =
-	{ action: "ignored" | "buffered" } | { action: "created" | "updated"; noteId: string };
-
-export interface AlbumFinalization {
-	anchorMessageId: number;
-	publishDate: Date;
-	caption: string;
-	photos: store.PendingAlbumPhoto[];
+	publishDate: string;
+	arrivedAt: string;
 }
 
 // --- Pure parsing, entity-to-markdown & album debounce ---
 
-const MARKERS: Record<string, [string, string]> = {
-	bold: ["**", "**"],
-	italic: ["*", "*"],
-	strikethrough: ["~~", "~~"],
-	code: ["`", "`"],
-};
+const MARKERS = new Map<string, [string, string]>([
+	["bold", ["**", "**"]],
+	["italic", ["*", "*"]],
+	["strikethrough", ["~~", "~~"]],
+	["code", ["`", "`"]],
+]);
 
-function markersFor(e: TelegramMessageEntity): [string, string] | null {
+function markersFor(e: z.infer<typeof entitySchema>): [string, string] | null {
 	return (
-		MARKERS[e.type] ??
+		MARKERS.get(e.type) ??
 		(e.type === "pre"
 			? [`\`\`\`${e.language ?? ""}\n`, "\n```"]
 			: e.type === "text_link" && e.url
@@ -96,7 +82,7 @@ function markersFor(e: TelegramMessageEntity): [string, string] | null {
 }
 
 /** Telegram offsets/lengths are UTF-16 code units; outer-first sort + unshifted closes nest cleanly. */
-export function entitiesToMarkdown(text: string, entities: TelegramMessageEntity[]): string {
+export function entitiesToMarkdown(text: string, entities: z.infer<typeof entitySchema>[]): string {
 	if (entities.length === 0) return text;
 	const opens = new Map<number, string[]>();
 	const closes = new Map<number, string[]>();
@@ -114,18 +100,15 @@ export function entitiesToMarkdown(text: string, entities: TelegramMessageEntity
 	return out;
 }
 
-export function parseChannelUpdate(
-	update: TelegramUpdate,
-	config: { allowedChatId: number },
-): ChannelUpdateResult {
-	const kind = update.channel_post ? "create" : "update";
+export function parseChannelUpdate(update: TelegramUpdate, config: { allowedChatId: number }) {
+	const kind = update.channel_post ? ("create" as const) : ("update" as const);
 	const msg = update.channel_post ?? update.edited_channel_post;
-	if (!msg || msg.chat.id !== config.allowedChatId) return { kind: "ignore" };
+	if (!msg || msg.chat.id !== config.allowedChatId) return { kind: "ignore" as const };
 
 	const best = msg.photo?.length
 		? msg.photo.reduce((a, b) => (b.width * b.height >= a.width * a.height ? b : a))
 		: undefined;
-	const photo: ParsedPhoto | undefined = best && {
+	const photo: PhotoMeta | undefined = best && {
 		fileId: best.file_id,
 		fileUniqueId: best.file_unique_id,
 		mediaType: "image/jpeg",
@@ -133,7 +116,7 @@ export function parseChannelUpdate(
 		height: best.height,
 	};
 	const rawText = msg.text ?? msg.caption;
-	if (rawText === undefined && !photo) return { kind: "ignore" };
+	if (rawText === undefined && !photo) return { kind: "ignore" as const };
 
 	return {
 		kind,
@@ -149,18 +132,18 @@ export function parseChannelUpdate(
 }
 
 export function decideAlbumFinalization(
-	rows: store.PendingAlbumPhoto[],
+	rows: PendingAlbumPhoto[],
 	now: Date,
 	debounceMs = ALBUM_DEBOUNCE_MS,
-): AlbumFinalization | null {
+) {
 	if (rows.length === 0) return null;
-	if (now.getTime() - Math.max(...rows.map((r) => r.arrivedAt.getTime())) < debounceMs) return null;
+	if (now.getTime() - Math.max(...rows.map((r) => Date.parse(r.arrivedAt))) < debounceMs) {
+		return null;
+	}
 	const sorted = [...rows].sort((a, b) => a.messageId - b.messageId);
-	const [first] = sorted;
-	if (!first) return null;
 	return {
-		anchorMessageId: first.messageId,
-		publishDate: new Date(Math.min(...sorted.map((r) => r.publishDate.getTime()))),
+		anchorMessageId: (sorted[0] as PendingAlbumPhoto).messageId,
+		publishDate: new Date(Math.min(...sorted.map((r) => Date.parse(r.publishDate)))),
 		caption: sorted.find((r) => r.content !== "")?.content ?? "",
 		photos: sorted,
 	};
@@ -168,22 +151,68 @@ export function decideAlbumFinalization(
 
 // --- Impure ingest (D1, R2, Telegram Bot API, Fedify delivery) ---
 
-const getFileSchema = z.object({
-	ok: z.boolean(),
-	result: z.object({ file_path: z.string().optional() }).optional(),
-});
+const ATTACHMENT_COLS =
+	"id, note_id, r2_key, url, media_type, name, width, height, position, telegram_message_id";
 
-async function downloadAndStorePhoto(
+async function findNoteId(
 	env: Env,
-	noteId: string,
-	photo: ParsedPhoto,
-): Promise<store.InsertAttachmentInput> {
+	chatId: number,
+	col: "telegram_message_id" | "telegram_media_group_id",
+	val: number | string,
+): Promise<string | null> {
+	const row = await dbFirst<{ id: string }>(
+		env.DATABASE,
+		`SELECT id FROM ap_notes WHERE telegram_chat_id = ?1 AND ${col} = ?2`,
+		chatId,
+		val,
+	);
+	return row?.id ?? null;
+}
+
+const insertNote = (
+	env: Env,
+	id: string,
+	content: string,
+	publishedAt: string,
+	updatedAt: string,
+	chatId: number,
+	messageId: number,
+	mediaGroupId: string | null = null,
+) =>
+	dbRun(
+		env.DATABASE,
+		`INSERT INTO ap_notes (id, title, content, summary, published_at, updated_at, created_at, source, telegram_chat_id, telegram_message_id, telegram_media_group_id)
+		 VALUES (?1, NULL, ?2, NULL, ?3, ?4, ?5, 'telegram', ?6, ?7, ?8)`,
+		id,
+		content,
+		publishedAt,
+		updatedAt,
+		new Date().toISOString(),
+		chatId,
+		messageId,
+		mediaGroupId,
+	);
+
+const updateNoteContent = (env: Env, id: string, content: string, updatedAt: string) =>
+	dbRun(
+		env.DATABASE,
+		"UPDATE ap_notes SET content = ?2, summary = NULL, updated_at = ?3 WHERE id = ?1",
+		id,
+		content,
+		updatedAt,
+	);
+
+async function downloadAndStorePhoto(env: Env, noteId: string, photo: PhotoMeta) {
 	const meta = await fetch(
 		`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(photo.fileId)}`,
 	);
 	if (!meta.ok) throw new Error(`Telegram getFile failed: ${meta.status} ${await meta.text()}`);
-	const parsed = getFileSchema.safeParse(await meta.json().catch(() => null));
-	const filePath = parsed.success && parsed.data.ok ? parsed.data.result?.file_path : undefined;
+	const body = (await meta.json().catch(() => null)) as {
+		ok?: boolean;
+		result?: { file_path?: string };
+	} | null;
+	const filePath =
+		body?.ok && typeof body.result?.file_path === "string" ? body.result.file_path : undefined;
 	if (!filePath) throw new Error(`Telegram getFile returned no file_path for ${photo.fileId}`);
 
 	const file = await fetch(
@@ -200,131 +229,180 @@ async function downloadAndStorePhoto(
 		r2Key,
 		url: `${store.MEDIA_PATH}${r2Key}`,
 		mediaType: photo.mediaType,
-		name: null,
 		width: photo.width,
 		height: photo.height,
 	};
 }
 
-export async function applyChannelUpdate(
+/** Upsert Album attachments by authoring message id: appends stragglers, replaces edits in place. */
+async function upsertAlbumAttachments(
 	env: Env,
-	result: ChannelUpdateResult,
-): Promise<IngestOutcome> {
-	if (result.kind === "ignore") return { action: "ignored" };
-	if (result.mediaGroupId) return applyAlbumMessage(env, result.mediaGroupId, result);
-
-	// Look up by (chat, message) first so Telegram at-least-once retries update instead of colliding.
-	const existingId = await store.findNoteIdByTelegram(env, result.chatId, {
-		messageId: result.messageId,
-	});
-	const updatedAt =
-		result.kind === "update" ? new Date().toISOString() : result.publishDate.toISOString();
-	const noteId = existingId ?? ulid(result.publishDate.getTime());
-
-	if (existingId) {
-		await store.updateNoteContent(env, existingId, result.content, updatedAt);
-	} else {
-		await store.insertNote(env, {
-			id: noteId,
-			content: result.content,
-			publishedAt: result.publishDate.toISOString(),
-			updatedAt,
-			telegramChatId: result.chatId,
-			telegramMessageId: result.messageId,
-		});
-	}
-	await store.replaceNoteAttachments(
-		env,
-		noteId,
-		result.photo ? [await downloadAndStorePhoto(env, noteId, result.photo)] : [],
+	noteId: string,
+	items: { messageId: number; photo: PhotoMeta }[],
+) {
+	const downloaded = await Promise.all(
+		items.map(async ({ messageId, photo }) => ({
+			messageId,
+			a: await downloadAndStorePhoto(env, noteId, photo),
+		})),
 	);
-	await sendNoteActivity(env, existingId ? "Update" : "Create", noteId);
-	return { action: existingId ? "updated" : "created", noteId };
+	if (downloaded.length === 0) return;
+	const sql = `INSERT INTO ap_note_attachments (${ATTACHMENT_COLS})
+		VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, (SELECT COALESCE(MAX(position) + 1, 0) FROM ap_note_attachments WHERE note_id = ?2), ?8)
+		ON CONFLICT(note_id, telegram_message_id) WHERE telegram_message_id IS NOT NULL DO UPDATE SET
+		  r2_key = excluded.r2_key, url = excluded.url, media_type = excluded.media_type,
+		  name = excluded.name, width = excluded.width, height = excluded.height`;
+	await env.DATABASE.batch(
+		downloaded.map(({ messageId, a }) =>
+			env.DATABASE.prepare(sql).bind(
+				a.id,
+				noteId,
+				a.r2Key,
+				a.url,
+				a.mediaType,
+				a.width,
+				a.height,
+				messageId,
+			),
+		),
+	);
 }
 
-async function applyAlbumMessage(
+export async function applyChannelUpdate(
 	env: Env,
-	groupId: string,
-	msg: ParsedNoteInput,
-): Promise<IngestOutcome> {
-	// Post-finalize straggler or edit: upsert attachment in place and emit follow-up Update.
-	const existingNoteId = await store.findNoteIdByTelegram(env, msg.chatId, {
-		mediaGroupId: groupId,
-	});
-	if (existingNoteId) {
-		if (msg.content) {
-			await store.updateNoteContent(env, existingNoteId, msg.content, new Date().toISOString());
+	result: ReturnType<typeof parseChannelUpdate>,
+): Promise<{ action: "ignored" | "buffered" } | { action: "created" | "updated"; noteId: string }> {
+	if (result.kind === "ignore") return { action: "ignored" };
+	if (result.mediaGroupId) {
+		const groupId = result.mediaGroupId;
+		const existingId = await findNoteId(env, result.chatId, "telegram_media_group_id", groupId);
+		if (existingId) {
+			if (result.content) {
+				await updateNoteContent(env, existingId, result.content, new Date().toISOString());
+			}
+			if (result.photo) {
+				await upsertAlbumAttachments(env, existingId, [
+					{ messageId: result.messageId, photo: result.photo },
+				]);
+			}
+			await sendNoteActivity(env, "Update", existingId);
+			return { action: "updated", noteId: existingId };
 		}
-		if (msg.photo) {
-			await store.upsertNoteAttachmentByMessage(
-				env,
-				existingNoteId,
-				msg.messageId,
-				await downloadAndStorePhoto(env, existingNoteId, msg.photo),
+		if (result.photo) {
+			await dbRun(
+				env.DATABASE,
+				`INSERT INTO ap_pending_album_photos (id, group_id, chat_id, message_id, file_id, file_unique_id, media_type, width, height, content, publish_date, arrived_at)
+				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+				 ON CONFLICT(chat_id, message_id) DO UPDATE SET
+				   file_id = excluded.file_id, file_unique_id = excluded.file_unique_id, media_type = excluded.media_type,
+				   width = excluded.width, height = excluded.height, content = excluded.content, arrived_at = excluded.arrived_at`,
+				ulid(),
+				groupId,
+				result.chatId,
+				result.messageId,
+				result.photo.fileId,
+				result.photo.fileUniqueId,
+				result.photo.mediaType,
+				result.photo.width,
+				result.photo.height,
+				result.content,
+				result.publishDate.toISOString(),
+				new Date().toISOString(),
 			);
 		}
-		await sendNoteActivity(env, "Update", existingNoteId);
-		return { action: "updated", noteId: existingNoteId };
+		await env.AP_DELIVERY_QUEUE.send(
+			{
+				kind: "AlbumFinalize",
+				chatId: result.chatId,
+				groupId,
+			} satisfies store.AlbumFinalizeMessage,
+			{ delaySeconds: Math.ceil(ALBUM_DEBOUNCE_MS / 1000) },
+		);
+		return { action: "buffered" };
 	}
 
-	if (msg.photo) {
-		await store.upsertPendingAlbumPhoto(env, {
-			id: ulid(),
-			groupId,
-			chatId: msg.chatId,
-			messageId: msg.messageId,
-			...msg.photo,
-			content: msg.content,
-			publishDate: msg.publishDate,
-			arrivedAt: new Date(),
-		});
-	}
-	await env.AP_DELIVERY_QUEUE.send(
-		{ kind: "AlbumFinalize", chatId: msg.chatId, groupId } satisfies store.AlbumFinalizeMessage,
-		{ delaySeconds: Math.ceil(ALBUM_DEBOUNCE_MS / 1000) },
-	);
-	return { action: "buffered" };
+	// Look up by (chat, message) first so Telegram at-least-once retries update instead of colliding.
+	const existingId = await findNoteId(env, result.chatId, "telegram_message_id", result.messageId);
+	const publishedAt = result.publishDate.toISOString();
+	const updatedAt = result.kind === "update" ? new Date().toISOString() : publishedAt;
+	const noteId = existingId ?? ulid(result.publishDate.getTime());
+
+	if (existingId) await updateNoteContent(env, existingId, result.content, updatedAt);
+	else
+		await insertNote(
+			env,
+			noteId,
+			result.content,
+			publishedAt,
+			updatedAt,
+			result.chatId,
+			result.messageId,
+		);
+
+	const a = result.photo ? await downloadAndStorePhoto(env, noteId, result.photo) : null;
+	await env.DATABASE.batch([
+		env.DATABASE.prepare("DELETE FROM ap_note_attachments WHERE note_id = ?1").bind(noteId),
+		...(a
+			? [
+					env.DATABASE.prepare(
+						`INSERT INTO ap_note_attachments (${ATTACHMENT_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7, 0, NULL)`,
+					).bind(a.id, noteId, a.r2Key, a.url, a.mediaType, a.width, a.height),
+				]
+			: []),
+	]);
+	await sendNoteActivity(env, existingId ? "Update" : "Create", noteId);
+	return { action: existingId ? "updated" : "created", noteId };
 }
 
 export async function processAlbumFinalizeMessage(
 	env: Env,
 	message: store.AlbumFinalizeMessage,
 ): Promise<void> {
-	const rows = await store.listPendingAlbumPhotos(env, message.chatId, message.groupId);
+	const rows = await dbAll<PendingAlbumPhoto>(
+		env.DATABASE,
+		`SELECT id, group_id AS groupId, chat_id AS chatId, message_id AS messageId,
+		   file_id AS fileId, file_unique_id AS fileUniqueId, media_type AS mediaType,
+		   width, height, content, publish_date AS publishDate, arrived_at AS arrivedAt
+		 FROM ap_pending_album_photos WHERE chat_id = ?1 AND group_id = ?2`,
+		message.chatId,
+		message.groupId,
+	);
 	const plan = decideAlbumFinalization(rows, new Date());
 	if (!plan) return;
 
-	const existingId = await store.findNoteIdByTelegram(env, message.chatId, {
-		mediaGroupId: message.groupId,
-	});
-	const noteId = existingId ?? ulid(plan.publishDate.getTime());
-	if (!existingId) {
-		await store.insertNote(env, {
-			id: noteId,
-			content: plan.caption,
-			publishedAt: plan.publishDate.toISOString(),
-			telegramChatId: message.chatId,
-			telegramMessageId: plan.anchorMessageId,
-			telegramMediaGroupId: message.groupId,
-		});
-	} else if (plan.caption) {
-		await store.updateNoteContent(env, noteId, plan.caption, new Date().toISOString());
-	}
-
-	const downloaded = await Promise.all(
-		plan.photos.map(async (photo) => ({
-			messageId: photo.messageId,
-			attachment: await downloadAndStorePhoto(env, noteId, photo),
-		})),
+	const existingId = await findNoteId(
+		env,
+		message.chatId,
+		"telegram_media_group_id",
+		message.groupId,
 	);
-	for (const { messageId, attachment } of downloaded) {
-		await store.upsertNoteAttachmentByMessage(env, noteId, messageId, attachment);
+	const noteId = existingId ?? ulid(plan.publishDate.getTime());
+	const publishedAt = plan.publishDate.toISOString();
+	if (!existingId) {
+		await insertNote(
+			env,
+			noteId,
+			plan.caption,
+			publishedAt,
+			publishedAt,
+			message.chatId,
+			plan.anchorMessageId,
+			message.groupId,
+		);
+	} else if (plan.caption) {
+		await updateNoteContent(env, noteId, plan.caption, new Date().toISOString());
 	}
 
+	await upsertAlbumAttachments(
+		env,
+		noteId,
+		plan.photos.map((photo) => ({ messageId: photo.messageId, photo })),
+	);
 	await sendNoteActivity(env, existingId ? "Update" : "Create", noteId);
 	// Delete ONLY the read row ids so any photo arriving mid-finalize survives for its own debounce check.
-	await store.deletePendingAlbumPhotosByIds(
-		env,
-		rows.map((r) => r.id),
+	await dbRun(
+		env.DATABASE,
+		"DELETE FROM ap_pending_album_photos WHERE id IN (SELECT value FROM json_each(?1))",
+		JSON.stringify(rows.map((r) => r.id)),
 	);
 }

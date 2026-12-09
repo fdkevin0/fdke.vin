@@ -1,14 +1,14 @@
 ---
 import PageLayout from "@/layouts/Base.astro";
-
-const meta = {
-	description:
-		"About FDKevin: software engineer building useful tools, web experiments, and photography utilities.",
-	title: "About",
-};
 ---
 
-<PageLayout meta={meta}>
+<PageLayout
+	meta={{
+		description:
+			"About FDKevin: software engineer building useful tools, web experiments, and photography utilities.",
+		title: "About",
+	}}
+>
 	<h1 class="title mb-12">About</h1>
 	<div class="prose prose-sm max-w-none">
 		<p>
@@ -20,9 +20,7 @@ const meta = {
 			and <code>fdkevinzero</code>.
 		</p>
 		<p>One formula for spelling my name:</p>
-		<p>
-			<code>fd + kevin = fdkevin</code>
-		</p>
+		<p><code>fd + kevin = fdkevin</code></p>
 		<p>Short version: <code>fd</code> + <code>kevin</code>.</p>
 	</div>
 </PageLayout>

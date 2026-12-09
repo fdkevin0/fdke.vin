@@ -1,12 +1,7 @@
 import { siteConfig } from "@/site.config";
 
-export function getFormattedDate(
-	date: Date | undefined,
-	options?: Intl.DateTimeFormatOptions,
-): string {
-	if (date === undefined) return "Invalid Date";
-	return new Intl.DateTimeFormat(siteConfig.date.locale, {
+export const getFormattedDate = (date: Date, options?: Intl.DateTimeFormatOptions): string =>
+	new Intl.DateTimeFormat(siteConfig.date.locale, {
 		...siteConfig.date.options,
 		...options,
 	}).format(date);
-}

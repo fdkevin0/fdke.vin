@@ -1,13 +1,16 @@
 ---
 import { env } from "cloudflare:workers";
 import CopyButton from "@/components/ui/CopyButton.astro";
-import PageLayout from "@/layouts/Base.astro";
-import { getEdgeCache } from "@/lib/cloudflare-runtime";
-import { readConnection } from "@/lib/network/connection";
-import { LOOKUP_HOST, lookupResponse } from "@/lib/network/handler";
-import type { IpProfile } from "@/lib/network/profile";
+import SectionLayout from "@/layouts/SectionLayout.astro";
+import {
+	type IpProfile,
+	LOOKUP_HOST,
+	lookupResponse,
+	parseIp,
+	parseLookupTarget,
+	readConnection,
+} from "@/lib/network/handler";
 import { addressView } from "@/lib/network/render";
-import { parseIp, parseLookupTarget } from "@/lib/network/target";
 
 export const prerender = false;
 
@@ -31,9 +34,10 @@ if (!ownAddress && !target) {
 	Astro.response.status = 400;
 } else if (!ownAddress && target) {
 	try {
+		const cache = (globalThis.caches as unknown as { default?: Cache } | undefined)?.default;
 		const res = await lookupResponse(new Request(`https://${LOOKUP_HOST}/`), target, true, true, {
 			token: env.RADAR_API_TOKEN,
-			cache: getEdgeCache(),
+			cache,
 		});
 		if (!res.ok) {
 			error = ((await res.json()) as { error: string }).error;
@@ -51,114 +55,112 @@ if (!ownAddress && !target) {
 }
 ---
 
-<PageLayout meta={{ title: "Network", description: "IP address lookup and Internet health." }}>
-	<section class="tool-workbench space-y-8">
-		<header class="space-y-4">
-			<a href="/tools/" class="cactus-link text-xs">Tools</a>
-			<h1 class="title">Network</h1>
-		</header>
-		<form method="get" action="/tools/network" class="space-y-2">
-			<label class="tool-field-label" for="network-lookup">IP or hostname</label>
-			<div class="flex flex-wrap items-center gap-3">
-				<input
-					id="network-lookup"
-					name="q"
-					type="text"
-					value={query}
-					autocomplete="off"
-					autocapitalize="off"
-					autocorrect="off"
-					spellcheck="false"
-					placeholder="1.1.1.1 or github.com"
-					class="tool-input min-w-0 flex-1"
-				/>
-				<button type="submit" class="tool-button">Look up</button>
-				{
-					query && (
-						<a href="/tools/network" class="cactus-link">
-							Your address
-						</a>
-					)
-				}
-			</div>
-		</form>
-		{
-			error ? (
-				<p role="alert">{error}</p>
-			) : cards.length === 0 ? (
-				<p>No A or AAAA records found for {query}.</p>
-			) : (
-				cards.map((card) => (
-					<section class="space-y-4" data-address-card>
-						<h2 class="text-accent-2 text-lg font-semibold">
-							{ownAddress ? "Your address" : "Address"}
-						</h2>
-						{card.ip ? (
-							<div class="space-y-2">
-								<div class="flex flex-wrap items-center gap-2">
-									<p class="text-xl break-all tabular-nums" translate="no">
-										{card.ip}
-									</p>
-									<CopyButton value={card.ip} label="IP address" />
-								</div>
-								{card.identity && <p class="tool-note">{card.identity}</p>}
-							</div>
-						) : (
-							<p>Your address is unavailable. Enter an IP above.</p>
-						)}
-						{card.rows.length > 0 && (
-							<dl class="tool-rows">
-								{card.rows.map(([label, value]) => (
-									<div class="tool-row">
-										<dt>{label}</dt>
-										<dd class="flex items-center justify-between gap-2" translate="no">
-											<span class="min-w-0 break-words">{value}</span>
-											<CopyButton value={value} label={label} />
-										</dd>
-									</div>
-								))}
-							</dl>
-						)}
-					</section>
-				))
-			)
-		}
-		{
-			!error && cards.length > 0 && (
-				<div class="space-y-2">
-					{!ownAddress && (
-						<p class="tool-note">
-							Location is country-level; TLS and RTT describe your own connection only.
-						</p>
-					)}
-					<code class="block overflow-x-auto text-xs whitespace-nowrap" translate="no">
-						curl {LOOKUP_HOST}
-						{ownAddress ? "" : `/${encodeURIComponent(query)}`}?detail=1
-					</code>
-				</div>
-			)
-		}
-		<p class="tool-note">
-			Source: {ownAddress && "your connection and "}
-			<a class="cactus-link" href="https://radar.cloudflare.com/">Cloudflare Radar</a>.
-		</p>
-		<network-panels data-country={connection.country ?? ""} class="block space-y-8">
+<SectionLayout
+	title="Network"
+	description="IP address lookup and Internet health."
+	crumbs={[["Tools", "/tools/"], ["Network"]]}
+>
+	<form method="get" action="/tools/network" class="space-y-2">
+		<label class="tool-field-label" for="network-lookup">IP or hostname</label>
+		<div class="flex flex-wrap items-center gap-3">
+			<input
+				id="network-lookup"
+				name="q"
+				type="text"
+				value={query}
+				autocomplete="off"
+				autocapitalize="off"
+				autocorrect="off"
+				spellcheck="false"
+				placeholder="1.1.1.1 or github.com"
+				class="tool-input min-w-0 flex-1"
+			/>
+			<button type="submit" class="tool-button">Look up</button>
 			{
-				PANEL_SECTIONS.map(([key, title, note]) => (
-					<section class="tool-panel space-y-4">
-						<h2 class="title text-lg">
-							{title}
-							{note && <span class="text-global-text/75 text-sm font-normal"> {note}</span>}
-						</h2>
-						<div data-panel={key} aria-busy="true">
-							<span class="tool-note">Loading…</span>
-						</div>
-					</section>
-				))
+				query && (
+					<a href="/tools/network" class="cactus-link">
+						Your address
+					</a>
+				)
 			}
-		</network-panels>
-	</section>
-</PageLayout>
+		</div>
+	</form>
+	{
+		error ? (
+			<p role="alert">{error}</p>
+		) : cards.length === 0 ? (
+			<p>No A or AAAA records found for {query}.</p>
+		) : (
+			cards.map((card) => (
+				<section class="space-y-4" data-address-card>
+					<h2 class="text-accent-2 text-lg font-semibold">
+						{ownAddress ? "Your address" : "Address"}
+					</h2>
+					{card.ip ? (
+						<div class="space-y-2">
+							<div class="flex flex-wrap items-center gap-2">
+								<p class="text-xl break-all tabular-nums" translate="no">
+									{card.ip}
+								</p>
+								<CopyButton value={card.ip} label="IP address" />
+							</div>
+							{card.identity && <p class="tool-note">{card.identity}</p>}
+						</div>
+					) : (
+						<p>Your address is unavailable. Enter an IP above.</p>
+					)}
+					{card.rows.length > 0 && (
+						<dl class="tool-rows">
+							{card.rows.map(([label, value]) => (
+								<div class="tool-row">
+									<dt>{label}</dt>
+									<dd class="flex items-center justify-between gap-2" translate="no">
+										<span class="min-w-0 break-words">{value}</span>
+										<CopyButton value={value} label={label} />
+									</dd>
+								</div>
+							))}
+						</dl>
+					)}
+				</section>
+			))
+		)
+	}
+	{
+		!error && cards.length > 0 && (
+			<div class="space-y-2">
+				{!ownAddress && (
+					<p class="tool-note">
+						Location is country-level; TLS and RTT describe your own connection only.
+					</p>
+				)}
+				<code class="block overflow-x-auto text-xs whitespace-nowrap" translate="no">
+					curl {LOOKUP_HOST}
+					{ownAddress ? "" : `/${encodeURIComponent(query)}`}?detail=1
+				</code>
+			</div>
+		)
+	}
+	<p class="tool-note">
+		Source: {ownAddress && "your connection and "}
+		<a class="cactus-link" href="https://radar.cloudflare.com/">Cloudflare Radar</a>.
+	</p>
+	<div data-network-panels data-country={connection.country ?? ""} class="space-y-8">
+		{
+			PANEL_SECTIONS.map(([key, title, note]) => (
+				<section class="tool-panel space-y-4">
+					<h2 class="title text-lg">
+						{title}
+						{note && <span class="text-global-text/75 text-sm font-normal"> {note}</span>}
+					</h2>
+					<div data-panel={key} aria-busy="true">
+						<span class="tool-note">Loading…</span>
+					</div>
+				</section>
+			))
+		}
+	</div>
+</SectionLayout>
 
 <script>
 	import type * as D from "@/lib/network/datasets";
@@ -178,9 +180,8 @@ if (!ownAddress && !target) {
 	};
 	const pct = (v: number | null) => (v === null ? null : `${v.toFixed(1)}%`);
 
-	const PANELS: [string, boolean, (data: unknown) => TableSpec[]][] = [
-		[
-			"adoption",
+	const PANELS: Record<string, [boolean, (data: unknown) => TableSpec[]]> = {
+		adoption: [
 			true,
 			(d) => {
 				const s = d as D.AdoptionSnapshot;
@@ -192,8 +193,7 @@ if (!ownAddress && !target) {
 				];
 			},
 		],
-		[
-			"health",
+		health: [
 			false,
 			(d) => {
 				const s = d as D.HealthSnapshot;
@@ -213,8 +213,7 @@ if (!ownAddress && !target) {
 				];
 			},
 		],
-		[
-			"routing",
+		routing: [
 			false,
 			(d) => {
 				const s = d as D.RoutingSnapshot;
@@ -248,8 +247,7 @@ if (!ownAddress && !target) {
 				];
 			},
 		],
-		[
-			"rankings",
+		rankings: [
 			true,
 			(d) => {
 				const s = d as D.RankingsSnapshot;
@@ -264,38 +262,28 @@ if (!ownAddress && !target) {
 				];
 			},
 		],
-	];
+	};
 
-	class NetworkPanelsElement extends HTMLElement {
-		connectedCallback() {
-			const cc = this.dataset.country ?? "";
-			for (const [group, withCc, build] of PANELS) {
-				const url =
-					withCc && cc
-						? `/api/network/${group}?cc=${encodeURIComponent(cc)}`
-						: `/api/network/${group}`;
-				void this.#loadGroup(`[data-panel="${group}"]`, url, build);
-			}
-		}
-
-		async #loadGroup(selector: string, url: string, build: (data: unknown) => TableSpec[]) {
-			const target = this.querySelector<HTMLElement>(selector);
-			if (!target) return;
-			try {
-				const res = await fetch(url);
-				if (!res.ok) throw new Error(String(res.status));
-				const html = build(await res.json())
-					.map((spec) => renderDataTable(...spec))
+	const container = document.querySelector<HTMLElement>("[data-network-panels]");
+	const cc = container?.dataset.country ?? "";
+	for (const el of container?.querySelectorAll<HTMLElement>("[data-panel]") ?? []) {
+		const group = el.dataset.panel ?? "";
+		const spec = PANELS[group];
+		if (!spec) continue;
+		const [withCc, build] = spec;
+		const url = `/api/network/${group}${withCc && cc ? `?cc=${encodeURIComponent(cc)}` : ""}`;
+		fetch(url)
+			.then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+			.then((data) => {
+				const html = build(data)
+					.map((s) => renderDataTable(...s))
 					.join("");
-				if (html) target.innerHTML = html;
-				else target.textContent = "Nothing reported right now.";
-			} catch {
-				target.textContent = "This data is unavailable right now. Reload to try again.";
-			} finally {
-				target.setAttribute("aria-busy", "false");
-			}
-		}
+				if (html) el.innerHTML = html;
+				else el.textContent = "Nothing reported right now.";
+			})
+			.catch(() => {
+				el.textContent = "This data is unavailable right now. Reload to try again.";
+			})
+			.finally(() => el.setAttribute("aria-busy", "false"));
 	}
-
-	customElements.define("network-panels", NetworkPanelsElement);
 </script>

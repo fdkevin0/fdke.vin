@@ -1,7 +1,7 @@
 ---
-import Layout from "@/layouts/Base.astro";
+import { env } from "cloudflare:workers";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 import { getErrorMessage, parseHttpUrl } from "@/lib/api/http";
-import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { triggerFeedRun } from "@/lib/feed/coordinator";
 import { createAndEnqueueFeedSource, importOpmlFeeds, MAX_OPML_BYTES } from "@/lib/feed/ingest";
 import { createFeedSourceSchema, feedSourceSchema } from "@/lib/feed/request";
@@ -16,101 +16,75 @@ import {
 export const prerender = false;
 
 const user = Astro.locals.user;
-const env = await requireCloudflareEnv(
-	"DATABASE",
-	"RSS_FETCH_QUEUE",
-	"RSS_AI_QUEUE",
-	"FEED_COORDINATOR",
-);
-
-const toolbarBtn =
-	"border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition";
-const fieldClass = "border-border-strong bg-global-bg w-full rounded border px-3 py-2 text-sm";
+const str = (form: FormData, key: string) => String(form.get(key) ?? "");
+const badge = (on: boolean, cls: string) =>
+	`dash-badge ${on ? cls : "border-border bg-global-bg text-muted"}`;
 
 async function applyAction(form: FormData): Promise<{ message: string; error?: boolean }> {
 	if (!user) return { message: "Unauthorized", error: true };
-	const action = String(form.get("action") ?? "");
-	const id = String(form.get("id") ?? "").trim();
-
+	const action = str(form, "action");
+	const id = str(form, "id").trim();
+	const aiTranslationEnabled = form.get("aiTranslationEnabled") === "on";
 	try {
 		if (action === "create") {
 			const parsed = createFeedSourceSchema.safeParse({
-				feedUrl: String(form.get("feedUrl") ?? ""),
-				aiTranslationEnabled: form.get("aiTranslationEnabled") === "on",
+				feedUrl: str(form, "feedUrl"),
+				aiTranslationEnabled,
 			});
-			if (!parsed.success) {
-				return { message: parsed.error.issues[0]?.message ?? "Invalid feed URL", error: true };
-			}
+			if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid feed URL");
 			const feed = await createAndEnqueueFeedSource(env, parsed.data, user);
 			return {
 				message: `Feed source added: ${feed.title}. Metadata fetched and the feed was queued for ingestion.`,
 			};
 		}
-
 		if (action === "update" && id) {
 			const parsed = feedSourceSchema.safeParse({
-				title: String(form.get("title") ?? ""),
-				feedUrl: String(form.get("feedUrl") ?? ""),
-				siteUrl: String(form.get("siteUrl") ?? "").trim() || null,
+				title: str(form, "title"),
+				feedUrl: str(form, "feedUrl"),
+				siteUrl: str(form, "siteUrl").trim() || null,
 				isActive: form.get("isActive") === "on",
-				aiTranslationEnabled: form.get("aiTranslationEnabled") === "on",
+				aiTranslationEnabled,
 			});
-			if (!parsed.success) {
-				return { message: parsed.error.issues[0]?.message ?? "Invalid feed input", error: true };
-			}
-			return (await updateFeedSource(env, id, parsed.data, user))
-				? { message: "Feed source updated." }
-				: { message: "Feed source not found", error: true };
+			if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid feed input");
+			if (!(await updateFeedSource(env, id, parsed.data, user)))
+				throw new Error("Feed source not found");
+			return { message: "Feed source updated." };
 		}
-
 		if (action === "delete" && id) {
-			return (await deleteFeedSource(env, id))
-				? { message: "Feed source deleted." }
-				: { message: "Feed source not found", error: true };
+			if (!(await deleteFeedSource(env, id))) throw new Error("Feed source not found");
+			return { message: "Feed source deleted." };
 		}
-
 		if (action === "sync") {
 			const run = await triggerFeedRun(env, "manual", user.email);
 			return {
 				message: `Feed sync queued${run.pending ? ` for ${run.pending} active feeds` : ""}.`,
 			};
 		}
-
 		if (action === "retry-ai") {
-			const count = await retryFailedFeedItemsAi(env);
+			const n = await retryFailedFeedItemsAi(env);
 			return {
 				message:
-					count > 0
-						? `Queued AI retry for ${count} failed item${count === 1 ? "" : "s"}.`
+					n > 0
+						? `Queued AI retry for ${n} failed item${n === 1 ? "" : "s"}.`
 						: "No failed AI items to retry.",
 			};
 		}
-
 		if (action === "import-opml") {
 			const file = form.get("file");
-			if (!(file instanceof File) || file.size === 0) {
-				return { message: "Missing OPML content", error: true };
-			}
-			if (file.size > MAX_OPML_BYTES) {
-				return { message: "OPML file exceeded maximum size limit", error: true };
-			}
+			if (!(file instanceof File) || file.size === 0) throw new Error("Missing OPML content");
+			if (file.size > MAX_OPML_BYTES) throw new Error("OPML file exceeded maximum size limit");
 			const { imported, skipped, failed } = await importOpmlFeeds(env, await file.text(), user);
-			const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-			if (failed > 0) {
-				return {
-					message: `Imported ${plural(imported, "feed")}, skipped ${plural(skipped, "duplicate")}, failed ${failed}.`,
-					error: true,
-				};
-			}
-			if (imported === 0 && skipped > 0) {
+			if (!failed && !imported && skipped > 0)
 				return { message: "All OPML feeds are already subscribed." };
-			}
-			return {
-				message: `Imported ${plural(imported, "feed")} and skipped ${plural(skipped, "duplicate")}.`,
-			};
+			const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+			return failed > 0
+				? {
+						message: `Imported ${pl(imported, "feed")}, skipped ${pl(skipped, "duplicate")}, failed ${failed}.`,
+						error: true,
+					}
+				: { message: `Imported ${pl(imported, "feed")} and skipped ${pl(skipped, "duplicate")}.` };
 		}
-
-		return { message: "Unsupported action", error: true };
+		throw new Error("Unsupported action");
 	} catch (error) {
 		return { message: getErrorMessage(error, "Action failed"), error: true };
 	}
@@ -118,301 +92,214 @@ async function applyAction(form: FormData): Promise<{ message: string; error?: b
 
 if (Astro.request.method === "POST") {
 	const result = await applyAction(await Astro.request.formData());
-	const redirectUrl = new URL("/dashboard/feed", Astro.url);
-	redirectUrl.searchParams.set("message", result.message);
-	if (result.error) redirectUrl.searchParams.set("tone", "error");
-	return Astro.redirect(`${redirectUrl.pathname}${redirectUrl.search}`, 303);
+	const url = new URL("/dashboard/feed", Astro.url);
+	url.searchParams.set("message", result.message);
+	if (result.error) url.searchParams.set("tone", "error");
+	return Astro.redirect(`${url.pathname}${url.search}`, 303);
 }
 
 const [feeds, failedAiCount] = await Promise.all([
 	listFeedSources(env),
 	countFailedFeedItemsForAiRetry(env),
 ]);
-const message = Astro.url.searchParams.get("message");
-const isError = Astro.url.searchParams.get("tone") === "error";
-
-function formatDate(value: string | null): string {
-	if (!value) return "-";
-	const date = new Date(value);
-	return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-}
+const formatDate = (v: string | null) =>
+	!v ? "-" : Number.isNaN(new Date(v).getTime()) ? v : new Date(v).toLocaleString();
 ---
 
-<Layout
-	meta={{
-		title: "Dashboard Feed",
-		description: "Manage the shared RSS feed pool and monitor ingestion.",
-	}}
+<SectionLayout
+	variant="dashboard"
+	title="Dashboard Feed"
+	description="Manage the shared RSS feed pool and monitor ingestion."
+	crumbs={[["Dashboard", "/dashboard"], ["Feed"]]}
+	showUser
 >
-	<section class="space-y-6">
-		<div class="space-y-3">
-			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
-				<a href="/dashboard" class="hover:underline">Dashboard</a> / Feed
-			</p>
-			<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-				<h1 class="title text-2xl">Dashboard Feed</h1>
-				{
-					user && (
-						<div class="border-border bg-surface text-muted rounded border px-3 py-2 text-sm">
-							Signed in as <span class="text-accent-2 font-medium">{user.email}</span>
-						</div>
-					)
-				}
-			</div>
-		</div>
-
-		<section class="border-border bg-surface rounded border p-4 md:p-5">
-			<div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-				<h2 class="text-accent-2 text-lg font-semibold">Feed Sources</h2>
-				<div class="flex flex-wrap gap-2">
-					<button id="open-create-feed" type="button" class={toolbarBtn}>Add</button>
-					<form id="import-opml-form" method="post" enctype="multipart/form-data">
-						<input type="hidden" name="action" value="import-opml" />
+	<section class="dash-card">
+		<div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+			<h2 class="text-accent-2 text-lg font-semibold">Feed Sources</h2>
+			<div class="flex flex-wrap gap-2">
+				<button data-open-dialog="create-feed-dialog" type="button" class="dash-btn">Add</button>
+				<form method="post" enctype="multipart/form-data">
+					<input type="hidden" name="action" value="import-opml" />
+					<label class="dash-btn inline-flex cursor-pointer items-center">
+						Import OPML
 						<input
-							id="feed-opml-input"
 							name="file"
 							type="file"
 							accept=".opml,.xml,text/xml,application/xml"
-							class="hidden"
-						/>
-						<button id="import-feed-opml" type="button" class={toolbarBtn}>Import OPML</button>
-					</form>
-					<form method="post">
-						<input type="hidden" name="action" value="sync" />
-						<button
-							type="submit"
-							class="border-accent-2 bg-accent-2 text-global-bg rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition hover:opacity-85"
-						>
-							Run
-						</button>
-					</form>
-					<form method="post">
-						<input type="hidden" name="action" value="retry-ai" />
-						<button
-							type="submit"
-							disabled={failedAiCount <= 0}
-							class={`${toolbarBtn} disabled:cursor-not-allowed disabled:opacity-60`}
-						>
-							{failedAiCount > 0 ? `Retry AI (${failedAiCount})` : "Retry AI"}
-						</button>
-					</form>
-					<a href="/dashboard/feed" class={`${toolbarBtn} inline-flex items-center`}>Refresh</a>
-				</div>
-			</div>
-
-			{
-				message && (
-					<p
-						role="status"
-						class:list={[
-							"mt-4 rounded border px-3 py-2 text-sm",
-							isError
-								? "border-danger-border bg-danger-bg text-danger"
-								: "border-success-border bg-success-bg text-success",
-						]}
-					>
-						{message}
-					</p>
-				)
-			}
-
-			{
-				feeds.length === 0 ? (
-					<div class="border-border text-muted mt-4 rounded border border-dashed p-5 text-sm">
-						No shared feeds yet.
-					</div>
-				) : (
-					<div class="mt-4 space-y-3">
-						{feeds.map((feed) => {
-							const urls: [string, string][] = [["Feed", feed.feedUrl]];
-							if (feed.siteUrl) urls.push(["Site", feed.siteUrl]);
-							return (
-								<details class="border-border rounded border">
-									<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between">
-										<div class="space-y-2">
-											<div class="flex flex-wrap items-center gap-2">
-												<h3 class="text-accent-2 text-base font-semibold">{feed.title}</h3>
-												<span
-													class:list={[
-														"rounded border px-2 py-0.5 text-[11px]",
-														feed.isActive
-															? "border-success-border bg-success-bg text-success"
-															: "border-border bg-global-bg text-muted",
-													]}
-												>
-													{feed.isActive ? "Active" : "Paused"}
-												</span>
-												<span
-													class:list={[
-														"rounded border px-2 py-0.5 text-[11px]",
-														feed.aiTranslationEnabled
-															? "border-border-strong bg-surface-hover text-accent"
-															: "border-border bg-global-bg text-muted",
-													]}
-												>
-													{feed.aiTranslationEnabled ? "AI Translation" : "Assume English"}
-												</span>
-											</div>
-											<div class="text-muted space-y-1 text-xs">
-												{urls.map(([label, raw]) => {
-													const href = parseHttpUrl(raw);
-													return (
-														<div>
-															<span class="font-medium">{label}:</span>{" "}
-															{href ? (
-																<a
-																	href={href}
-																	target="_blank"
-																	rel="noopener noreferrer"
-																	class="cactus-link"
-																>
-																	{raw}
-																</a>
-															) : (
-																raw
-															)}
-														</div>
-													);
-												})}
-												<div>
-													<span class="font-medium">Last fetched:</span>{" "}
-													{formatDate(feed.lastFetchedAt)}
-												</div>
-												<div>
-													<span class="font-medium">Last error:</span> {feed.lastError || "None"}
-												</div>
-											</div>
-										</div>
-										<div class="text-muted shrink-0 text-xs tracking-[0.18em] uppercase">Edit</div>
-									</summary>
-									<div class="border-border border-t p-4">
-										<form method="post" class="space-y-3">
-											<input type="hidden" name="id" value={feed.id} />
-											<label class="block space-y-2 text-sm">
-												<span>Feed title</span>
-												<input name="title" value={feed.title} required class={fieldClass} />
-											</label>
-											<label class="block space-y-2 text-sm">
-												<span>Feed URL</span>
-												<input
-													name="feedUrl"
-													value={feed.feedUrl}
-													required
-													type="url"
-													class={fieldClass}
-												/>
-											</label>
-											<label class="block space-y-2 text-sm">
-												<span>Site URL</span>
-												<input name="siteUrl" value={feed.siteUrl ?? ""} class={fieldClass} />
-											</label>
-											<div class="grid gap-3 sm:grid-cols-2">
-												<label class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm">
-													<input name="isActive" type="checkbox" checked={feed.isActive} />
-													<span>Active</span>
-												</label>
-												<label class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm">
-													<input
-														name="aiTranslationEnabled"
-														type="checkbox"
-														checked={feed.aiTranslationEnabled}
-													/>
-													<span>Enable AI translation</span>
-												</label>
-											</div>
-											<div class="flex flex-wrap gap-2">
-												<button
-													type="submit"
-													name="action"
-													value="update"
-													class="border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-xs uppercase transition hover:opacity-85"
-												>
-													Save
-												</button>
-												<button
-													type="submit"
-													name="action"
-													value="delete"
-													formnovalidate
-													class="border-danger-border text-danger hover:bg-danger-bg rounded border px-4 py-2 text-xs uppercase transition"
-												>
-													Delete
-												</button>
-											</div>
-										</form>
-									</div>
-								</details>
-							);
-						})}
-					</div>
-				)
-			}
-		</section>
-
-		<dialog
-			id="create-feed-dialog"
-			aria-label="Add Feed Source"
-			class="bg-surface text-global-text border-border-strong h-full max-h-full w-full max-w-full border shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[18rem] sm:w-full sm:max-w-xl sm:rounded-md"
-		>
-			<div class="dialog-frame flex grow flex-col gap-5 p-6 pt-12 sm:pt-6">
-				<div class="flex items-start justify-between gap-4">
-					<div class="space-y-2">
-						<p class="text-muted text-[11px] tracking-[0.24em] uppercase">Add Feed Source</p>
-						<h2 class="text-accent-2 text-lg font-semibold">Add feed</h2>
-					</div>
-					<button data-close-create-feed type="button" class={`${toolbarBtn} cursor-pointer`}>
-						Close
-					</button>
-				</div>
-
-				<form method="post" class="space-y-4">
-					<input type="hidden" name="action" value="create" />
-					<label class="block space-y-2 text-sm">
-						<span>Feed URL</span>
-						<input
-							id="create-feed-url"
-							name="feedUrl"
-							required
-							type="url"
-							placeholder="https://example.com/feed.xml"
-							class={`${fieldClass} focus:border-accent transition`}
+							class="sr-only"
+							onchange="this.files?.length && this.form?.submit()"
 						/>
 					</label>
-					<label
-						class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm"
-					>
-						<input name="aiTranslationEnabled" type="checkbox" checked />
-						<span>Enable AI translation for non-English content</span>
-					</label>
+				</form>
+				<form method="post" class="flex flex-wrap gap-2">
+					<button type="submit" name="action" value="sync" class="dash-btn-primary">Run</button>
 					<button
 						type="submit"
-						class="border-accent-2 bg-accent-2 text-global-bg w-full rounded border px-4 py-2 text-sm transition hover:opacity-85"
+						name="action"
+						value="retry-ai"
+						disabled={failedAiCount <= 0}
+						class="dash-btn"
 					>
-						Add feed source
+						{failedAiCount > 0 ? `Retry AI (${failedAiCount})` : "Retry AI"}
 					</button>
 				</form>
+				<a href="/dashboard/feed" class="dash-btn inline-flex items-center">Refresh</a>
 			</div>
-		</dialog>
+		</div>
+
+		{
+			feeds.length === 0 ? (
+				<div class="border-border text-muted mt-4 rounded border border-dashed p-5 text-sm">
+					No shared feeds yet.
+				</div>
+			) : (
+				<div class="mt-4 space-y-3">
+					{feeds.map((feed) => (
+						<details class="border-border rounded border">
+							<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-start lg:justify-between">
+								<div class="space-y-2">
+									<div class="flex flex-wrap items-center gap-2">
+										<h3 class="text-accent-2 text-base font-semibold">{feed.title}</h3>
+										<span
+											class={badge(
+												feed.isActive,
+												"border-success-border bg-success-bg text-success",
+											)}
+										>
+											{feed.isActive ? "Active" : "Paused"}
+										</span>
+										<span
+											class={badge(
+												feed.aiTranslationEnabled,
+												"border-border-strong bg-surface-hover text-accent",
+											)}
+										>
+											{feed.aiTranslationEnabled ? "AI Translation" : "Assume English"}
+										</span>
+									</div>
+									<div class="text-muted space-y-1 text-xs">
+										{(
+											[
+												["Feed", feed.feedUrl],
+												...(feed.siteUrl ? [["Site", feed.siteUrl]] : []),
+											] as [string, string][]
+										).map(([label, raw]) => {
+											const href = parseHttpUrl(raw);
+											return (
+												<div>
+													<span class="font-medium">{label}:</span>{" "}
+													{href ? (
+														<a
+															href={href}
+															target="_blank"
+															rel="noopener noreferrer"
+															class="cactus-link"
+														>
+															{raw}
+														</a>
+													) : (
+														raw
+													)}
+												</div>
+											);
+										})}
+										<div>
+											<span class="font-medium">Last fetched:</span>{" "}
+											{formatDate(feed.lastFetchedAt)}
+										</div>
+										<div>
+											<span class="font-medium">Last error:</span> {feed.lastError || "None"}
+										</div>
+									</div>
+								</div>
+								<div class="text-muted shrink-0 text-xs tracking-[0.18em] uppercase">Edit</div>
+							</summary>
+							<form method="post" class="border-border space-y-3 border-t p-4">
+								<input type="hidden" name="id" value={feed.id} />
+								{(
+									[
+										["Feed title", "title", feed.title, "text", true],
+										["Feed URL", "feedUrl", feed.feedUrl, "url", true],
+										["Site URL", "siteUrl", feed.siteUrl ?? "", "text", false],
+									] as const
+								).map(([label, name, value, type, required]) => (
+									<label class="block space-y-2 text-sm">
+										<span>{label}</span>
+										<input
+											name={name}
+											value={value}
+											type={type}
+											required={required}
+											class="dash-input"
+										/>
+									</label>
+								))}
+								<div class="grid gap-3 sm:grid-cols-2">
+									<label class="dash-check">
+										<input name="isActive" type="checkbox" checked={feed.isActive} />
+										<span>Active</span>
+									</label>
+									<label class="dash-check">
+										<input
+											name="aiTranslationEnabled"
+											type="checkbox"
+											checked={feed.aiTranslationEnabled}
+										/>
+										<span>Enable AI translation</span>
+									</label>
+								</div>
+								<div class="flex flex-wrap gap-2">
+									<button type="submit" name="action" value="update" class="dash-btn-primary">
+										Save
+									</button>
+									<button
+										type="submit"
+										name="action"
+										value="delete"
+										formnovalidate
+										class="dash-btn-danger"
+									>
+										Delete
+									</button>
+								</div>
+							</form>
+						</details>
+					))}
+				</div>
+			)
+		}
 	</section>
-</Layout>
 
-<script>
-	const dialog = document.getElementById("create-feed-dialog") as HTMLDialogElement | null;
-	const opmlInput = document.getElementById("feed-opml-input") as HTMLInputElement | null;
-	const opmlForm = document.getElementById("import-opml-form") as HTMLFormElement | null;
-
-	document.getElementById("open-create-feed")?.addEventListener("click", () => {
-		dialog?.showModal();
-		document.getElementById("create-feed-url")?.focus();
-	});
-	document
-		.querySelector("[data-close-create-feed]")
-		?.addEventListener("click", () => dialog?.close());
-	dialog?.addEventListener("click", (e) => {
-		if (e.target === dialog) dialog.close();
-	});
-	document.getElementById("import-feed-opml")?.addEventListener("click", () => opmlInput?.click());
-	opmlInput?.addEventListener("change", () => {
-		if (opmlInput.files?.length) opmlForm?.submit();
-	});
-</script>
+	<dialog id="create-feed-dialog" aria-label="Add Feed Source" class="dash-dialog sm:min-h-[18rem]">
+		<div class="dialog-frame flex grow flex-col gap-5 p-6 pt-12 sm:pt-6">
+			<div class="flex items-start justify-between gap-4">
+				<div class="space-y-2">
+					<p class="text-muted text-[11px] tracking-[0.24em] uppercase">Add Feed Source</p>
+					<h2 class="text-accent-2 text-lg font-semibold">Add feed</h2>
+				</div>
+				<form method="dialog"><button class="dash-btn cursor-pointer">Close</button></form>
+			</div>
+			<form method="post" class="space-y-4">
+				<input type="hidden" name="action" value="create" />
+				<label class="block space-y-2 text-sm">
+					<span>Feed URL</span>
+					<input
+						name="feedUrl"
+						required
+						autofocus
+						type="url"
+						placeholder="https://example.com/feed.xml"
+						class="dash-input focus:border-accent transition"
+					/>
+				</label>
+				<label class="dash-check">
+					<input name="aiTranslationEnabled" type="checkbox" checked />
+					<span>Enable AI translation for non-English content</span>
+				</label>
+				<button type="submit" class="dash-btn-primary w-full text-sm tracking-normal normal-case"
+					>Add feed source</button
+				>
+			</form>
+		</div>
+	</dialog>
+</SectionLayout>

@@ -1,17 +1,18 @@
 import type { ApiScope } from "@/lib/api/tokens/scopes";
 
-/** Single source of truth for auth-gated routes and optional scoped API token access. */
-const PROTECTED_ROUTES: { pattern: URLPattern; scope?: ApiScope }[] = [
-	{ pattern: new URLPattern({ pathname: "/auth{/}?" }) },
-	{ pattern: new URLPattern({ pathname: "/api/tokens{/*}?" }) },
-	{ pattern: new URLPattern({ pathname: "/api/ping{/}?" }), scope: "api.ping" },
-	{ pattern: new URLPattern({ pathname: "/api/dlsite{/*}?" }), scope: "api.dlsite.read" },
-	{ pattern: new URLPattern({ pathname: "/api/exhentai{/*}?" }), scope: "api.exhentai.read" },
-	{ pattern: new URLPattern({ pathname: "/api/feed{/*}?" }) },
-	{ pattern: new URLPattern({ pathname: "/dashboard{/*}?" }) },
-	{ pattern: new URLPattern({ pathname: "/tools/access{/}?" }) },
-	{ pattern: new URLPattern({ pathname: "/tools/mail{/*}?" }) },
-];
+const PROTECTED_ROUTES = (
+	[
+		["/auth{/}?"],
+		["/api/tokens{/*}?"],
+		["/api/ping{/}?", "api.ping"],
+		["/api/dlsite{/*}?", "api.dlsite.read"],
+		["/api/exhentai{/*}?", "api.exhentai.read"],
+		["/api/feed{/*}?"],
+		["/dashboard{/*}?"],
+		["/tools/access{/}?"],
+		["/tools/mail{/*}?"],
+	] as readonly [string, ApiScope?][]
+).map(([pathname, scope]) => ({ pattern: new URLPattern({ pathname }), scope: scope ?? null }));
 
 export function matchProtectedRoute(pathname: string): {
 	protected: boolean;

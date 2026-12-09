@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { initWasm, Resvg } from "@resvg/resvg-wasm";
 import type { APIContext, InferGetStaticPropsType } from "astro";
 import satori, { type SatoriOptions } from "satori";
 import { html } from "satori-html";
+import sharp from "sharp";
 import { getAllPosts } from "@/data/post";
 import { siteConfig } from "@/site.config";
 import { getFormattedDate } from "@/utils/date";
@@ -14,17 +14,12 @@ const font = (file: string, weight: 400 | 700) => ({
 	style: "normal" as const,
 	weight,
 });
-
 const ogOptions: SatoriOptions = {
 	width: 1200,
 	height: 630,
 	fonts: [font("roboto-mono-regular.ttf", 400), font("roboto-mono-700.ttf", 700)],
 };
-
 const iconDataUri = `data:image/png;base64,${readFileSync(path.resolve("./public/icons/icon-120.png")).toString("base64")}`;
-const wasmReady = initWasm(
-	readFileSync(path.resolve("./node_modules/@resvg/resvg-wasm/index_bg.wasm")),
-);
 
 const markup = (title: string, pubDate: string) =>
 	html`<div tw="flex flex-col w-full h-full bg-[#1d1f21] text-[#c9cacc]">
@@ -41,15 +36,14 @@ const markup = (title: string, pubDate: string) =>
 		</div>
 	</div>`;
 
-type Props = InferGetStaticPropsType<typeof getStaticPaths>;
-
 export async function GET(context: APIContext) {
-	await wasmReady;
-	const { pubDate, title } = context.props as Props;
-	const postDate = getFormattedDate(pubDate, { month: "long", weekday: "long" });
-	const svg = await satori(markup(title, postDate), ogOptions);
-	const pngBytes = new Resvg(svg).render().asPng();
-	return new Response(pngBytes as unknown as BodyInit, {
+	const { pubDate, title } = context.props as InferGetStaticPropsType<typeof getStaticPaths>;
+	const svg = await satori(
+		markup(title, getFormattedDate(pubDate, { month: "long", weekday: "long" })),
+		ogOptions,
+	);
+	const png = await sharp(Buffer.from(svg)).png().toBuffer();
+	return new Response(new Uint8Array(png), {
 		headers: {
 			"Cache-Control": "public, max-age=31536000, immutable",
 			"Content-Type": "image/png",
@@ -58,8 +52,7 @@ export async function GET(context: APIContext) {
 }
 
 export async function getStaticPaths() {
-	const posts = await getAllPosts();
-	return posts
+	return (await getAllPosts())
 		.filter(({ data }) => !data.ogImage)
 		.map((post) => ({
 			params: { slug: post.id },

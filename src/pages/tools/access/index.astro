@@ -1,8 +1,7 @@
 ---
 import { CLOUDFLARE_TEAM_DOMAIN } from "astro:env/server";
-import Negotiator from "negotiator";
 import CodePanel from "@/components/ui/CodePanel.astro";
-import PageLayout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 
 export const prerender = false;
 
@@ -11,11 +10,7 @@ interface AccessIdentity {
 	ip?: string;
 	is_warp?: boolean;
 	is_gateway?: boolean;
-	device_sessions?: Array<{
-		id: string;
-		created_at: string;
-		expires_at: string;
-	}>;
+	device_sessions?: { id: string; created_at: string; expires_at: string }[];
 }
 
 const teamDomain = CLOUDFLARE_TEAM_DOMAIN ?? "";
@@ -26,196 +21,161 @@ const error = claims
 	: isLocalBypass
 		? "Cloudflare Access is bypassed in local development. Use the dashboard or API endpoints to test authentication."
 		: "No verified Access session on this request. Sign in through Cloudflare Access and reload this page.";
-let identity: AccessIdentity | null = null;
 
+let identity: AccessIdentity | null = null;
 if (claims) {
 	const token =
 		Astro.request.headers.get("cf-access-jwt-assertion") ||
 		Astro.cookies.get("CF_Authorization")?.value;
-
 	if (token && teamDomain) {
 		try {
-			const identityResponse = await fetch(`${teamDomain}/cdn-cgi/access/get-identity`, {
+			// Supplementary panel; a slow Access endpoint must not hold the whole page open.
+			const res = await fetch(`${teamDomain}/cdn-cgi/access/get-identity`, {
 				headers: { cookie: `CF_Authorization=${token}` },
-				// The identity panel is supplementary; a slow Access endpoint must
-				// not hold the whole page open waiting for it.
 				signal: AbortSignal.timeout(3000),
 			});
-
-			if (identityResponse.ok) {
-				const identityData = (await identityResponse.json()) as { data?: AccessIdentity };
-				identity = identityData.data ?? null;
-			} else {
-				console.warn(`[Cloudflare Access] get-identity returned ${identityResponse.status}`);
-			}
-		} catch (error) {
-			// Swallowed silently before, which hid both timeouts and shape changes.
-			console.warn("[Cloudflare Access] get-identity failed:", error);
+			if (res.ok) identity = ((await res.json()) as { data?: AccessIdentity }).data ?? null;
+			else console.warn(`[Cloudflare Access] get-identity returned ${res.status}`);
+		} catch (cause) {
+			console.warn("[Cloudflare Access] get-identity failed:", cause);
 		}
 	}
 }
 
-const payloadPanels = [
-	claims && {
-		code: JSON.stringify(claims, null, 2) || "{}",
-		summary: "Raw JWT Claims",
-		title: "JWT JSON",
-	},
-	identity && {
-		code: JSON.stringify(identity, null, 2) || "{}",
-		summary: "Full Identity Payload",
-		title: "Identity JSON",
-	},
-].filter((panel): panel is { code: string; summary: string; title: string } => Boolean(panel));
-const acceptLanguage = Astro.request.headers.get("accept-language");
-const preferredLocales = acceptLanguage
-	? new Negotiator({ headers: { "accept-language": acceptLanguage } }).languages()
-	: [];
-const timestampLocale =
-	preferredLocales.find((tag) => {
-		if (tag === "*") return false;
-		try {
-			return Intl.DateTimeFormat.supportedLocalesOf([tag]).length > 0;
-		} catch {
-			return false;
-		}
-	}) ?? "en-US";
-const timestampFormat = new Intl.DateTimeFormat(timestampLocale, {
+const locales = (Astro.request.headers.get("accept-language") ?? "")
+	.split(",")
+	.map((part) => {
+		const [tag, q] = part.trim().split(";q=");
+		return [tag?.trim() ?? "", q ? Number(q) : 1] as const;
+	})
+	.filter(([tag, q]) => /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/iu.test(tag) && q > 0)
+	.sort((a, b) => b[1] - a[1])
+	.map(([tag]) => tag);
+const locale = Intl.DateTimeFormat.supportedLocalesOf(locales)[0] ?? "en-US";
+const dtf = new Intl.DateTimeFormat(locale, {
 	dateStyle: "medium",
 	timeStyle: "short",
 	timeZone: "UTC",
 });
-const formatStamp = (value: string | number) => `${timestampFormat.format(new Date(value))} UTC`;
-const expiresAt = claims ? formatStamp(claims.exp * 1000) : null;
+const fmt = (value: string | number) => `${dtf.format(new Date(value))} UTC`;
 
-const statusRows: { label: string; value: string | null }[] = claims
-	? [
-			{ label: "Email", value: claims.email },
-			{ label: "Name", value: claims.common_name ?? null },
-			{ label: "User UUID", value: identity?.user_uuid ?? null },
-			{ label: "Country", value: claims.country ?? null },
-			{ label: "IP Address", value: identity?.ip ?? null },
-			{ label: "Issued", value: formatStamp(claims.iat * 1000) },
-			{ label: "Expires", value: expiresAt },
-			{ label: "WARP", value: identity?.is_warp ? "Enabled" : null },
-			{ label: "Gateway", value: identity?.is_gateway ? "Enabled" : null },
-		].filter((row) => row.value)
+const statusRows = claims
+	? (
+			[
+				["Email", claims.email],
+				["Name", claims.common_name],
+				["User UUID", identity?.user_uuid],
+				["Country", claims.country],
+				["IP Address", identity?.ip],
+				["Issued", fmt(claims.iat * 1000)],
+				["Expires", fmt(claims.exp * 1000)],
+				["WARP", identity?.is_warp ? "Enabled" : null],
+				["Gateway", identity?.is_gateway ? "Enabled" : null],
+			] as [string, string | null | undefined][]
+		).filter((row): row is [string, string] => Boolean(row[1]))
 	: [];
+
+const payloadPanels = [
+	claims && ["Raw JWT Claims", "JWT JSON", JSON.stringify(claims, null, 2) || "{}"],
+	identity && ["Full Identity Payload", "Identity JSON", JSON.stringify(identity, null, 2) || "{}"],
+].filter((p): p is [string, string, string] => Boolean(p));
 ---
 
-<PageLayout
-	meta={{
-		title: "Cloudflare Access",
-		description: "View your Cloudflare Zero Trust authentication status and JWT claims.",
-	}}
+<SectionLayout
+	title="Cloudflare Access"
+	description="View your Cloudflare Zero Trust authentication status and JWT claims."
+	crumbs={[["Tools", "/tools/"], ["Access"]]}
+	lede="Inspect your Cloudflare Access session."
 >
-	<section class="tool-workbench space-y-8">
-		<div class="space-y-4">
-			<p class="tool-kicker">
-				<a href="/tools/" class="cactus-link">Tools</a> / Access
-			</p>
-			<h1 class="title">Cloudflare Access</h1>
-			<p class="tool-lede max-w-2xl">Inspect your Cloudflare Access session.</p>
-		</div>
-
-		{
-			error ? (
-				<div
-					class:list={["tool-status p-4 text-sm", !isLocalBypass && "tool-status--danger"]}
-					role="status"
-				>
-					<p class="tool-field-label mb-2">
-						{isLocalBypass ? "Local Development" : "Not Signed In"}
-					</p>
-					<p class="leading-relaxed">{error}</p>
-				</div>
-			) : (
-				<div class="space-y-5">
-					{statusRows.length > 0 && (
-						<div class="tool-panel">
-							<div class="tool-panel-head mb-3">
-								<h2 class="tool-panel-title">Authentication Status</h2>
-								<p class="tool-source">Verified JWT</p>
-							</div>
-							<dl class="tool-rows">
-								{statusRows.map((row) => (
-									<div class="tool-row">
-										<dt>{row.label}</dt>
-										<dd translate="no">{row.value}</dd>
-									</div>
-								))}
-							</dl>
+	{
+		error ? (
+			<div
+				class:list={["tool-status p-4 text-sm", !isLocalBypass && "tool-status--danger"]}
+				role="status"
+			>
+				<p class="tool-field-label mb-2">{isLocalBypass ? "Local Development" : "Not Signed In"}</p>
+				<p class="leading-relaxed">{error}</p>
+			</div>
+		) : (
+			<div class="space-y-5">
+				{statusRows.length > 0 && (
+					<div class="tool-panel">
+						<div class="tool-panel-head mb-3">
+							<h2 class="tool-panel-title">Authentication Status</h2>
+							<p class="tool-source">Verified JWT</p>
 						</div>
-					)}
-
-					{identity?.device_sessions && identity.device_sessions.length > 0 && (
-						<div class="tool-panel">
-							<div class="tool-panel-head mb-3">
-								<h2 class="tool-panel-title">Device Sessions</h2>
-								<p class="tool-source">Access Identity</p>
-							</div>
-							<div
-								class="focus-visible:outline-accent overflow-x-auto focus-visible:outline-2"
-								role="region"
-								aria-label="Device sessions"
-								tabindex="0"
-							>
-								<table class="w-full text-sm whitespace-nowrap tabular-nums">
-									<thead>
-										<tr>
-											{["Session ID", "Created", "Expires"].map((label) => (
-												<th scope="col" class="text-global-text/75 px-3 py-2 text-left font-medium">
-													{label}
-												</th>
-											))}
-										</tr>
-									</thead>
-									<tbody>
-										{identity.device_sessions.map((session) => (
-											<tr class="border-t border-[var(--tool-line)]">
-												<td class="px-3 py-2" translate="no">
-													{session.id}
-												</td>
-												<td class="px-3 py-2">{formatStamp(session.created_at)}</td>
-												<td class="px-3 py-2">{formatStamp(session.expires_at)}</td>
-											</tr>
-										))}
-									</tbody>
-								</table>
-							</div>
-						</div>
-					)}
-
-					{payloadPanels.map((panel) => (
-						<details class="tool-panel">
-							<summary class="tool-panel-title cursor-pointer">{panel.summary}</summary>
-							<div class="mt-4">
-								<CodePanel
-									title={panel.title}
-									code={panel.code}
-									copyValue={panel.code}
-									copyLabel="Copy"
-									lang="json"
-								/>
-							</div>
-						</details>
-					))}
-
-					<div class="flex flex-wrap gap-3">
-						<a class="tool-button" href={`${teamDomain}/cdn-cgi/access/logout`}>
-							Log Out
-						</a>
-						<a
-							class="tool-button"
-							href="https://one.dash.cloudflare.com/"
-							target="_blank"
-							rel="noopener noreferrer"
-						>
-							Cloudflare One Dashboard
-						</a>
+						<dl class="tool-rows">
+							{statusRows.map(([label, value]) => (
+								<div class="tool-row">
+									<dt>{label}</dt>
+									<dd translate="no">{value}</dd>
+								</div>
+							))}
+						</dl>
 					</div>
+				)}
+
+				{identity?.device_sessions?.length ? (
+					<div class="tool-panel">
+						<div class="tool-panel-head mb-3">
+							<h2 class="tool-panel-title">Device Sessions</h2>
+							<p class="tool-source">Access Identity</p>
+						</div>
+						<div
+							class="focus-visible:outline-accent overflow-x-auto focus-visible:outline-2"
+							role="region"
+							aria-label="Device sessions"
+							tabindex="0"
+						>
+							<table class="w-full text-sm whitespace-nowrap tabular-nums">
+								<thead>
+									<tr>
+										{["Session ID", "Created", "Expires"].map((label) => (
+											<th scope="col" class="text-global-text/75 px-3 py-2 text-left font-medium">
+												{label}
+											</th>
+										))}
+									</tr>
+								</thead>
+								<tbody>
+									{identity.device_sessions.map((s) => (
+										<tr class="border-t border-[var(--tool-line)]">
+											<td class="px-3 py-2" translate="no">
+												{s.id}
+											</td>
+											<td class="px-3 py-2">{fmt(s.created_at)}</td>
+											<td class="px-3 py-2">{fmt(s.expires_at)}</td>
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					</div>
+				) : null}
+
+				{payloadPanels.map(([summary, title, code]) => (
+					<details class="tool-panel">
+						<summary class="tool-panel-title cursor-pointer">{summary}</summary>
+						<div class="mt-4">
+							<CodePanel {title} {code} lang="json" />
+						</div>
+					</details>
+				))}
+
+				<div class="flex flex-wrap gap-3">
+					<a class="tool-button" href={`${teamDomain}/cdn-cgi/access/logout`}>
+						Log Out
+					</a>
+					<a
+						class="tool-button"
+						href="https://one.dash.cloudflare.com/"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
+						Cloudflare One Dashboard
+					</a>
 				</div>
-			)
-		}
-	</section>
-</PageLayout>
+			</div>
+		)
+	}
+</SectionLayout>

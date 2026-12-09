@@ -1,7 +1,6 @@
 :root {
 	--pagefind-ui-font: inherit;
 }
-
 #cactus__search {
 	--pagefind-ui-primary: var(--color-accent);
 	--pagefind-ui-text: var(--color-global-text);

@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { parseHttpUrl, readJson } from "@/lib/api/http";
+import { parseHttpUrl } from "@/lib/api/http";
 
-function httpUrlSchema(message: string) {
-	return z
+const httpUrl = (message: string) =>
+	z
 		.string(message)
 		.trim()
 		.min(1, message)
@@ -12,37 +12,20 @@ function httpUrlSchema(message: string) {
 			ctx.addIssue({ code: "custom", message });
 			return z.NEVER;
 		});
-}
-
-const flagsSchema = {
-	isActive: z.boolean().optional().default(true),
-	aiTranslationEnabled: z.boolean().optional().default(true),
-};
 
 export const createFeedSourceSchema = z.object({
-	feedUrl: httpUrlSchema("A valid feedUrl is required"),
-	...flagsSchema,
+	feedUrl: httpUrl("A valid feedUrl is required"),
+	isActive: z.boolean().optional().default(true),
+	aiTranslationEnabled: z.boolean().optional().default(true),
 });
 
-export const feedSourceSchema = z.object({
+export const feedSourceSchema = createFeedSourceSchema.extend({
 	title: z.string("Feed title is required").trim().min(1, "Feed title is required"),
-	feedUrl: httpUrlSchema("A valid feedUrl is required"),
 	siteUrl: z
-		.union([httpUrlSchema("siteUrl must be a valid http or https URL"), z.literal(""), z.null()])
+		.union([httpUrl("siteUrl must be a valid http or https URL"), z.literal(""), z.null()])
 		.optional()
 		.transform((value) => value || null),
-	...flagsSchema,
 });
 
 export type FeedSourceCreateInput = z.output<typeof createFeedSourceSchema>;
 export type FeedSourceInput = z.output<typeof feedSourceSchema>;
-
-export function readCreateFeedSourceInput(
-	request: Request,
-): Promise<FeedSourceCreateInput | Response> {
-	return readJson(request, createFeedSourceSchema);
-}
-
-export function readFeedSourceInput(request: Request): Promise<FeedSourceInput | Response> {
-	return readJson(request, feedSourceSchema);
-}

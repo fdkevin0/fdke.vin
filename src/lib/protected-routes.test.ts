@@ -26,16 +26,14 @@ describe("matchProtectedRoute", () => {
 	});
 
 	it("leaves public routes and partial segment prefixes open", () => {
-		expect(matchProtectedRoute("/")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/posts/terminal/")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/tools/camera")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/api/ap/media/avatars/abc.jpg")).toEqual({
-			protected: false,
-			scope: null,
-		});
-		expect(matchProtectedRoute("/dashboards")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/tools/mailbox")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/api/tokensX")).toEqual({ protected: false, scope: null });
-		expect(matchProtectedRoute("/authenticate")).toEqual({ protected: false, scope: null });
+		const open = { protected: false, scope: null };
+		expect(matchProtectedRoute("/")).toEqual(open);
+		expect(matchProtectedRoute("/posts/terminal/")).toEqual(open);
+		expect(matchProtectedRoute("/tools/camera")).toEqual(open);
+		expect(matchProtectedRoute("/api/ap/media/avatars/abc.jpg")).toEqual(open);
+		expect(matchProtectedRoute("/dashboards")).toEqual(open);
+		expect(matchProtectedRoute("/tools/mailbox")).toEqual(open);
+		expect(matchProtectedRoute("/api/tokensX")).toEqual(open);
+		expect(matchProtectedRoute("/authenticate")).toEqual(open);
 	});
 });

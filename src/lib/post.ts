@@ -29,31 +29,26 @@ export function validatePosts<T extends PostRef>(posts: T[]): T[] {
 				`Post "${post.id}" has lang "${post.data.lang}" but filename lang "${lang}".`,
 			);
 		}
-		const key = `${slug}:${post.data.lang}`;
+		const key = `${slug}:${lang}`;
 		if (seen.has(key)) throw new Error(`Duplicate post locale entry "${key}".`);
 		seen.add(key);
 	}
 	return posts;
 }
 
-export const getPostFallbackLangs = (lang: SiteLang): SiteLang[] => [
-	...new Set([lang, DEFAULT_SITE_LANG, ...SITE_LANGS]),
-];
-
 function pickPostByLangPriority<T extends PostRef>(posts: T[], lang: SiteLang) {
-	for (const candidate of getPostFallbackLangs(lang)) {
+	for (const candidate of new Set([lang, DEFAULT_SITE_LANG, ...SITE_LANGS])) {
 		const match = posts.find((post) => post.data.lang === candidate);
 		if (match) return match;
 	}
 	return undefined;
 }
 
-export function resolvePostsByLang<T extends PostRef>(posts: T[], lang: SiteLang): T[] {
-	return Object.values(Object.groupBy(posts, getPostSlug)).flatMap((group) => {
+export const resolvePostsByLang = <T extends PostRef>(posts: T[], lang: SiteLang): T[] =>
+	Object.values(Object.groupBy(posts, getPostSlug)).flatMap((group) => {
 		const picked = group && pickPostByLangPriority(group, lang);
 		return picked ? [picked] : [];
 	});
-}
 
 export const resolvePostBySlug = <T extends PostRef>(posts: T[], lang: SiteLang, slug: string) =>
 	pickPostByLangPriority(

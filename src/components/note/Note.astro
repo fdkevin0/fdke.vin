@@ -1,7 +1,6 @@
 ---
 import type { HTMLTag, Polymorphic } from "astro/types";
 import FormattedDate from "@/components/FormattedDate.astro";
-import InteractionCountBadges from "@/components/note/InteractionCountBadges.astro";
 import type { InteractionCounts, Note, NoteAttachment } from "@/lib/ap/storage";
 
 type Props<Tag extends HTMLTag> = Polymorphic<{ as: Tag }> & {
@@ -48,13 +47,13 @@ const hasCounts = Boolean(counts && (counts.replies || counts.likes || counts.an
 	{
 		!isPreview && attachments.length > 0 && (
 			<div class="mt-4 flex flex-col gap-3">
-				{attachments.map((attachment) => (
+				{attachments.map((a) => (
 					<img
 						class="max-w-full rounded-md"
-						src={attachment.url}
-						alt={attachment.name ?? ""}
-						width={attachment.width ?? undefined}
-						height={attachment.height ?? undefined}
+						src={a.url}
+						alt={a.name ?? ""}
+						width={a.width ?? undefined}
+						height={a.height ?? undefined}
 						loading="lazy"
 						decoding="async"
 					/>
@@ -65,7 +64,9 @@ const hasCounts = Boolean(counts && (counts.replies || counts.likes || counts.an
 	{
 		isPreview && hasCounts && counts && (
 			<div class="mt-2 flex items-center gap-3 text-xs text-zinc-500 dark:text-zinc-400">
-				<InteractionCountBadges counts={counts} />
+				{counts.announces > 0 && <span title="Boosts">🔁 {counts.announces}</span>}
+				{counts.likes > 0 && <span title="Likes">❤️ {counts.likes}</span>}
+				{counts.replies > 0 && <span title="Replies">💬 {counts.replies}</span>}
 			</div>
 		)
 	}

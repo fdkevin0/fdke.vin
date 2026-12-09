@@ -1,23 +1,23 @@
-import { type RadarOptions, radarGet } from "@/lib/network/radar";
+import { type RadarOptions, radarGet } from "@/lib/network/handler";
 
 const DEFAULT_DATE_RANGE = "7d";
 type SummaryMap = Record<string, string | number>;
 type SummaryResult = { summary_0?: SummaryMap };
 type RankingResult = { top_0?: { rank?: number; domain?: string }[] };
-type Str<K extends string> = Partial<Record<K, string>>;
-type Named = { name?: string };
 type AsnEntry = { asn?: number; name?: string };
 
 const radarSafe =
 	(options: RadarOptions) =>
 	<T>(path: string, params: Record<string, string | number | undefined>): Promise<T | null> =>
 		radarGet<T>(path, params, options).catch(() => null);
-
-const asnLabel = (asn: number | undefined, name?: string): string | null =>
+const asnLabel = (asn?: number, name?: string) =>
 	asn ? `AS${asn}${name ? ` ${name}` : ""}` : null;
-
 const nonEmpty = (list: (string | null | undefined)[]) =>
 	list.filter((v): v is string => Boolean(v));
+const toFloat = (raw: string | number | undefined) => {
+	const v = typeof raw === "number" ? raw : raw === undefined ? Number.NaN : Number.parseFloat(raw);
+	return Number.isFinite(v) ? v : null;
+};
 
 /** Radar renames `summary_0` keys across dimensions; accept known spellings per metric. */
 const ADOPTION_METRICS: readonly [string, string, string, string[]][] = [
@@ -33,16 +33,8 @@ const ADOPTION_METRICS: readonly [string, string, string, string[]][] = [
 	],
 ];
 
-function pickShare(summary: SummaryMap | undefined, aliases: string[]): number | null {
-	if (!summary) return null;
-	for (const alias of aliases) {
-		const raw = summary[alias];
-		if (raw === undefined) continue;
-		const value = typeof raw === "number" ? raw : Number.parseFloat(raw);
-		if (Number.isFinite(value)) return value;
-	}
-	return null;
-}
+const pickShare = (summary: SummaryMap | undefined, aliases: string[]) =>
+	summary ? (aliases.map((a) => toFloat(summary[a])).find((v) => v !== null) ?? null) : null;
 
 export async function fetchAdoption(country: string | null, options: RadarOptions) {
 	const get = radarSafe(options);
@@ -68,21 +60,25 @@ export async function fetchAdoption(country: string | null, options: RadarOption
 /** Verified outages and unconfirmed traffic anomalies stay separate per Radar's glossary. */
 export async function fetchHealth(options: RadarOptions) {
 	const get = radarSafe(options);
-	type OutageItem = Str<"startDate" | "endDate" | "scope" | "linkedUrl"> & {
-		outage?: Str<"outageCause" | "outageType">;
-		locationsDetails?: Named[];
+	type Outage = {
+		startDate?: string;
+		endDate?: string;
+		scope?: string;
+		linkedUrl?: string;
+		outage?: { outageCause?: string; outageType?: string };
+		locationsDetails?: { name?: string }[];
 		asnsDetails?: AsnEntry[];
 	};
-	type AnomalyItem = Str<"type" | "startDate" | "endDate"> & {
-		locationDetails?: Named;
+	type Anomaly = {
+		type?: string;
+		startDate?: string;
+		endDate?: string;
+		locationDetails?: { name?: string };
 		asnDetails?: AsnEntry;
 	};
 	const [outagesRes, anomaliesRes] = await Promise.all([
-		get<{ annotations?: OutageItem[] }>("/annotations/outages", { limit: 8 }),
-		get<{ trafficAnomalies?: AnomalyItem[] }>("/traffic_anomalies", {
-			limit: 8,
-			status: "VERIFIED",
-		}),
+		get<{ annotations?: Outage[] }>("/annotations/outages", { limit: 8 }),
+		get<{ trafficAnomalies?: Anomaly[] }>("/traffic_anomalies", { limit: 8, status: "VERIFIED" }),
 	]);
 	return {
 		outages: (outagesRes?.annotations ?? []).map((i) => ({
@@ -128,8 +124,7 @@ export async function fetchRouting(options: RadarOptions) {
 		get<{ events?: Hijack[] }>("/bgp/hijacks/events", { per_page: 6 }),
 		get<{ events?: Leak[] }>("/bgp/leaks/events", { per_page: 6 }),
 	]);
-	// Bucket numeric confidence scores to avoid implying false precision.
-	const conf = (s: number | undefined) =>
+	const conf = (s?: number) =>
 		s === undefined ? null : s >= 80 ? "high" : s >= 40 ? "medium" : "low";
 	return {
 		events: [
@@ -176,11 +171,10 @@ export async function fetchRankings(country: string | null, options: RadarOption
 			.filter((e) => e.domain);
 	const shares = (summary: SummaryMap | undefined) =>
 		Object.entries(summary ?? {})
-			.map(([label, raw]) => ({
-				label,
-				percentage: typeof raw === "number" ? raw : Number.parseFloat(raw),
-			}))
-			.filter((s) => Number.isFinite(s.percentage))
+			.flatMap(([label, raw]) => {
+				const percentage = toFloat(raw);
+				return percentage !== null ? [{ label, percentage }] : [];
+			})
 			.sort((a, b) => b.percentage - a.percentage)
 			.slice(0, 5);
 	return {

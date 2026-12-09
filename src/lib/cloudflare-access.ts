@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { z } from "zod";
 
 export interface CloudflareAccessUser {
@@ -8,10 +8,7 @@ export interface CloudflareAccessUser {
 	common_name: string | undefined;
 }
 
-/**
- * Loose object so `/tools/access` can still inspect all Cloudflare claims, while
- * requiring `email` to reject service-token JWTs (which only carry `common_name`).
- */
+/** Loose so `/tools/access` sees all claims, while requiring `email` rejects service tokens. */
 const accessClaimsSchema = z.looseObject({
 	email: z.email(),
 	sub: z.string().min(1),
@@ -25,11 +22,7 @@ const accessClaimsSchema = z.looseObject({
 });
 
 export type CloudflareAccessClaims = z.infer<typeof accessClaimsSchema>;
-
-export interface VerifiedAccessToken {
-	user: CloudflareAccessUser;
-	claims: CloudflareAccessClaims;
-}
+export type VerifiedAccessToken = { user: CloudflareAccessUser; claims: CloudflareAccessClaims };
 
 export const parseAudienceList = (value: string | string[]): string[] =>
 	typeof value === "string"
@@ -39,26 +32,27 @@ export const parseAudienceList = (value: string | string[]): string[] =>
 				.filter(Boolean)
 		: value;
 
-export const getLocalMockUser = (): CloudflareAccessUser => ({
-	email: "local-dev@example.com",
-	name: "Local Developer",
-	uid: "local-dev-uid",
-	common_name: "local-dev",
-});
-
-// Hoist remote JWK sets to isolate scope so jose caches certs across requests.
+// Hoist remote JWKS per fetcher + teamDomain so jose caches certs across requests.
 type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
-const jwksByTeamDomain = new Map<string, RemoteJwks>();
+const jwksByFetcher = new WeakMap<typeof fetch, Map<string, RemoteJwks>>();
 
-function getJwks(teamDomain: string): RemoteJwks {
-	const cached = jwksByTeamDomain.get(teamDomain);
-	if (cached) return cached;
-	const jwks = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`), {
-		cacheMaxAge: 6 * 60 * 60 * 1000,
-		cooldownDuration: 30_000,
-		timeoutDuration: 5_000,
-	});
-	jwksByTeamDomain.set(teamDomain, jwks);
+function getJwks(teamDomain: string, fetchImpl?: typeof fetch) {
+	const fetcher = fetchImpl ?? fetch;
+	let byDomain = jwksByFetcher.get(fetcher);
+	if (!byDomain) {
+		byDomain = new Map();
+		jwksByFetcher.set(fetcher, byDomain);
+	}
+	let jwks = byDomain.get(teamDomain);
+	if (!jwks) {
+		jwks = createRemoteJWKSet(new URL(`${teamDomain}/cdn-cgi/access/certs`), {
+			cacheMaxAge: 6 * 60 * 60 * 1000,
+			cooldownDuration: 30_000,
+			timeoutDuration: 5_000,
+			...(fetchImpl ? { [customFetch]: fetchImpl } : {}),
+		});
+		byDomain.set(teamDomain, jwks);
+	}
 	return jwks;
 }
 
@@ -66,12 +60,14 @@ export async function verifyCloudflareAccessToken({
 	token,
 	teamDomain,
 	policyAud,
+	fetchImpl,
 }: {
 	token: string;
 	teamDomain: string;
 	policyAud: string | string[];
+	fetchImpl?: typeof fetch | undefined;
 }): Promise<VerifiedAccessToken> {
-	const { payload } = await jwtVerify(token, getJwks(teamDomain), {
+	const { payload } = await jwtVerify(token, getJwks(teamDomain, fetchImpl), {
 		issuer: teamDomain,
 		audience: parseAudienceList(policyAud),
 		requiredClaims: ["email", "sub", "exp"],

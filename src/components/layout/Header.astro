@@ -1,14 +1,13 @@
 ---
 import Search from "@/components/Search.astro";
 import ThemeToggle from "@/components/ThemeToggle.astro";
-import { getSiteLangMeta, getSiteUrlWithLang, SITE_LANGS, type SiteLang } from "@/lib/i18n";
+import { getSiteUrlWithLang, SITE_LANG_META, SITE_LANGS, type SiteLang } from "@/lib/i18n";
 import { menuLinks, siteConfig } from "@/site.config";
 
-export interface Props {
-	blogLanguage?: SiteLang;
+interface Props {
+	blogLanguage?: SiteLang | undefined;
 	showLanguageSwitcher?: boolean | undefined;
 }
-
 const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 ---
 
@@ -38,17 +37,17 @@ const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 			id="navigation-menu"
 		>
 			{
-				menuLinks.map((link) => {
-					const ext = link.path.startsWith("http");
+				menuLinks.map(({ path, title }) => {
+					const ext = path.startsWith("http");
 					return (
 						<a
-							aria-current={Astro.url.pathname === link.path ? "page" : false}
+							aria-current={Astro.url.pathname === path ? "page" : false}
 							class="text-accent px-2 py-4 font-semibold sm:px-4 sm:py-0 sm:underline-offset-2 sm:hover:underline"
-							href={link.path}
+							href={path}
 							target={ext ? "_blank" : undefined}
 							rel={ext ? "noopener noreferrer" : undefined}
 						>
-							{link.title}
+							{title}
 						</a>
 					);
 				})
@@ -61,7 +60,7 @@ const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 			showLanguageSwitcher && (
 				<details class="relative">
 					<summary class="hover:text-accent cursor-pointer list-none rounded border border-zinc-300 px-2 py-1 text-xs font-semibold dark:border-zinc-700">
-						{getSiteLangMeta(blogLanguage).label}
+						{SITE_LANG_META[blogLanguage].label}
 					</summary>
 					<ul class="bg-global-bg absolute right-0 z-50 mt-2 min-w-28 space-y-1 rounded border border-zinc-300 p-1 shadow-lg dark:border-zinc-700">
 						{SITE_LANGS.map((lang) => (
@@ -73,7 +72,7 @@ const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 									]}
 									href={getSiteUrlWithLang(Astro.url, lang)}
 								>
-									{getSiteLangMeta(lang).label}
+									{SITE_LANG_META[lang].label}
 								</a>
 							</li>
 						))}
@@ -92,9 +91,8 @@ const { blogLanguage = "en", showLanguageSwitcher = false } = Astro.props;
 		<span class="sr-only">Open main menu</span>
 		<svg
 			aria-hidden="true"
-			class="h-full w-full"
+			class="size-full"
 			fill="none"
-			focusable="false"
 			stroke="currentColor"
 			stroke-linecap="round"
 			stroke-linejoin="round"

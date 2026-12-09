@@ -3,10 +3,9 @@ interface Props {
 	page: number;
 	totalPages: number;
 	hrefForPage: (page: number) => string;
-	prevText?: string;
-	nextText?: string;
+	prevText?: string | undefined;
+	nextText?: string | undefined;
 }
-
 const {
 	page,
 	totalPages,

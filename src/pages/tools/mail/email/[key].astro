@@ -1,6 +1,6 @@
 ---
 import CodePanel from "@/components/ui/CodePanel.astro";
-import Layout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 import { getEmailContent } from "@/lib/api/email";
 
 export const prerender = false;
@@ -10,37 +10,21 @@ const content = key ? await getEmailContent(key) : null;
 if (!content) Astro.response.status = 404;
 ---
 
-<Layout
-	meta={{
-		title: "View Email",
-		description: "View email content",
-	}}
+<SectionLayout
+	title="Email Details"
+	metaTitle="View Email"
+	description="View email content"
+	crumbs={[["Tools", "/tools/"], ["Email", "/tools/mail/"], ["Message"]]}
 >
-	<section class="tool-workbench space-y-8">
-		<div class="space-y-4">
-			<p class="tool-kicker">
-				<a href="/tools/" class="cactus-link">Tools</a> /
-				<a href="/tools/mail/" class="cactus-link">Email</a> / Message
-			</p>
-			<h1 class="title">Email Details</h1>
-		</div>
-
-		<div class="tool-panel">
-			{
-				content ? (
-					<CodePanel
-						title={key || "Email"}
-						code={content}
-						copyValue={content}
-						copyLabel="Copy"
-						lang="plaintext"
-					/>
-				) : (
-					<div class="tool-status tool-status--danger p-4 text-sm" role="alert">
-						Email not found.
-					</div>
-				)
-			}
-		</div>
-	</section>
-</Layout>
+	<div class="tool-panel">
+		{
+			content ? (
+				<CodePanel title={key || "Email"} code={content} lang="plaintext" />
+			) : (
+				<div class="tool-status tool-status--danger p-4 text-sm" role="alert">
+					Email not found.
+				</div>
+			)
+		}
+	</div>
+</SectionLayout>

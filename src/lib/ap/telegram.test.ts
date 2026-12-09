@@ -1,24 +1,27 @@
 import { describe, expect, it } from "vitest";
-import type { PendingAlbumPhoto } from "@/lib/ap/storage";
 import {
 	ALBUM_DEBOUNCE_MS,
 	decideAlbumFinalization,
 	entitiesToMarkdown,
+	type PendingAlbumPhoto,
 	parseChannelUpdate,
 	type TelegramUpdate,
 } from "@/lib/ap/telegram";
 
 const CHAT_ID = -1001234567890;
-const CFG = { allowedChatId: CHAT_ID };
 const NOW = new Date("2024-03-09T16:00:10.000Z");
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
 
 const post = (overrides: Record<string, unknown> = {}) => ({
 	message_id: 42,
 	date: 1_710_000_000,
-	chat: { id: CHAT_ID, type: "channel", title: "fdke.vin notes" },
+	chat: { id: CHAT_ID },
 	text: "Hello from the channel",
 	...overrides,
 });
+
+const parse = (update: unknown) =>
+	parseChannelUpdate(update as TelegramUpdate, { allowedChatId: CHAT_ID });
 
 const pending = (overrides: Partial<PendingAlbumPhoto> = {}): PendingAlbumPhoto => ({
 	id: "row-1",
@@ -31,67 +34,51 @@ const pending = (overrides: Partial<PendingAlbumPhoto> = {}): PendingAlbumPhoto 
 	width: 1280,
 	height: 853,
 	content: "",
-	publishDate: new Date("2024-03-09T16:00:00.000Z"),
-	arrivedAt: new Date(NOW.getTime() - 4_000),
+	publishDate: "2024-03-09T16:00:00.000Z",
+	arrivedAt: ago(4_000),
 	...overrides,
 });
 
 describe("parseChannelUpdate", () => {
-	it("maps channel_post to create, edited_channel_post to update, and ignores disallowed/empty updates", () => {
-		expect(parseChannelUpdate({ update_id: 1, channel_post: post() }, CFG)).toEqual({
+	it("maps channel_post/edited_channel_post and ignores disallowed/empty updates", () => {
+		expect(parse({ update_id: 1, channel_post: post() })).toEqual({
 			kind: "create",
 			chatId: CHAT_ID,
 			messageId: 42,
 			content: "Hello from the channel",
 			publishDate: new Date("2024-03-09T16:00:00.000Z"),
 		});
-		expect(
-			parseChannelUpdate(
-				{ update_id: 2, edited_channel_post: post({ text: "Edited", edit_date: 1_710_000_500 }) },
-				CFG,
-			),
-		).toMatchObject({ kind: "update", messageId: 42, content: "Edited" });
-
-		expect(
-			parseChannelUpdate(
-				{ update_id: 3, channel_post: post({ chat: { id: -999, type: "channel" } }) },
-				CFG,
-			),
-		).toEqual({
+		expect(parse({ update_id: 2, edited_channel_post: post({ text: "Edited" }) })).toMatchObject({
+			kind: "update",
+			messageId: 42,
+			content: "Edited",
+		});
+		expect(parse({ update_id: 3, channel_post: post({ chat: { id: -999 } }) })).toEqual({
 			kind: "ignore",
 		});
-		expect(
-			parseChannelUpdate({ update_id: 4, message: post() } as unknown as TelegramUpdate, CFG),
-		).toEqual({
-			kind: "ignore",
-		});
-		expect(
-			parseChannelUpdate({ update_id: 5, channel_post: post({ text: undefined }) }, CFG),
-		).toEqual({
+		expect(parse({ update_id: 4, message: post() })).toEqual({ kind: "ignore" });
+		expect(parse({ update_id: 5, channel_post: post({ text: undefined }) })).toEqual({
 			kind: "ignore",
 		});
 	});
 
-	it("extracts largest photo, caption, photo-only posts, media_group_id, and formatted text", () => {
-		expect(
-			parseChannelUpdate(
-				{
-					update_id: 6,
-					channel_post: post({
-						text: undefined,
-						caption: "A sunset",
-						media_group_id: "12345",
-						photo: [
-							{ file_id: "small", file_unique_id: "u1", width: 90, height: 60 },
-							{ file_id: "large", file_unique_id: "u2", width: 1280, height: 853 },
-						],
-					}),
-				},
-				CFG,
-			),
-		).toMatchObject({
+	it("extracts largest photo, formatted caption/text entities, photo-only posts, and media_group_id", () => {
+		const album = parse({
+			update_id: 6,
+			channel_post: post({
+				text: undefined,
+				caption: "A sunset",
+				caption_entities: [{ type: "italic", offset: 0, length: 8 }],
+				media_group_id: "12345",
+				photo: [
+					{ file_id: "small", file_unique_id: "u1", width: 90, height: 60 },
+					{ file_id: "large", file_unique_id: "u2", width: 1280, height: 853 },
+				],
+			}),
+		});
+		expect(album).toMatchObject({
 			kind: "create",
-			content: "A sunset",
+			content: "*A sunset*",
 			mediaGroupId: "12345",
 			photo: {
 				fileId: "large",
@@ -102,34 +89,29 @@ describe("parseChannelUpdate", () => {
 			},
 		});
 
-		expect(
-			parseChannelUpdate(
-				{
-					update_id: 7,
-					channel_post: post({
-						text: undefined,
-						photo: [{ file_id: "f", file_unique_id: "u", width: 100, height: 100 }],
-					}),
-				},
-				CFG,
-			),
-		).toMatchObject({ kind: "create", content: "", photo: { fileId: "f" } });
+		const photoOnly = parse({
+			update_id: 7,
+			channel_post: post({
+				text: undefined,
+				photo: [{ file_id: "f", file_unique_id: "u", width: 100, height: 100 }],
+			}),
+		});
+		expect(photoOnly).toMatchObject({ kind: "create", content: "", photo: { fileId: "f" } });
 
-		expect(
-			parseChannelUpdate(
-				{
-					update_id: 8,
-					channel_post: post({
-						text: "bold and a link",
-						entities: [
-							{ type: "bold", offset: 0, length: 4 },
-							{ type: "text_link", offset: 11, length: 4, url: "https://fdke.vin" },
-						],
-					}),
-				},
-				CFG,
-			),
-		).toMatchObject({ kind: "create", content: "**bold** and a [link](https://fdke.vin)" });
+		const formatted = parse({
+			update_id: 8,
+			channel_post: post({
+				text: "bold and a link",
+				entities: [
+					{ type: "bold", offset: 0, length: 4 },
+					{ type: "text_link", offset: 11, length: 4, url: "https://fdke.vin" },
+				],
+			}),
+		});
+		expect(formatted).toMatchObject({
+			kind: "create",
+			content: "**bold** and a [link](https://fdke.vin)",
+		});
 	});
 });
 
@@ -162,6 +144,12 @@ describe("entitiesToMarkdown", () => {
 		expect(entitiesToMarkdown("@someone", [{ type: "mention", offset: 0, length: 8 }])).toBe(
 			"@someone",
 		);
+		expect(
+			entitiesToMarkdown("hi", [
+				{ type: "toString", offset: 0, length: 2 },
+				{ type: "constructor", offset: 0, length: 2 },
+			]),
+		).toBe("hi");
 	});
 });
 
@@ -171,40 +159,26 @@ describe("decideAlbumFinalization", () => {
 		expect(
 			decideAlbumFinalization(
 				[
-					pending({ id: "a", messageId: 1, arrivedAt: new Date(NOW.getTime() - 5_000) }),
-					pending({ id: "b", messageId: 2, arrivedAt: new Date(NOW.getTime() - 500) }),
+					pending({ id: "a", messageId: 1, arrivedAt: ago(5_000) }),
+					pending({ id: "b", messageId: 2, arrivedAt: ago(500) }),
 				],
 				NOW,
 			),
 		).toBeNull();
-
 		expect(
-			decideAlbumFinalization(
-				[pending({ arrivedAt: new Date(NOW.getTime() - ALBUM_DEBOUNCE_MS) })],
-				NOW,
-			)?.caption,
+			decideAlbumFinalization([pending({ arrivedAt: ago(ALBUM_DEBOUNCE_MS) })], NOW)?.caption,
 		).toBe("");
 
 		const plan = decideAlbumFinalization(
 			[
-				pending({
-					id: "c",
-					messageId: 103,
-					fileId: "f3",
-					publishDate: new Date("2024-03-09T16:00:05.000Z"),
-				}),
-				pending({
-					id: "a",
-					messageId: 101,
-					fileId: "f1",
-					publishDate: new Date("2024-03-09T16:00:00.000Z"),
-				}),
+				pending({ id: "c", messageId: 103, fileId: "f3", publishDate: "2024-03-09T16:00:05.000Z" }),
+				pending({ id: "a", messageId: 101, fileId: "f1", publishDate: "2024-03-09T16:00:00.000Z" }),
 				pending({
 					id: "b",
 					messageId: 102,
 					fileId: "f2",
 					content: "**bold** caption",
-					publishDate: new Date("2024-03-09T16:00:02.000Z"),
+					publishDate: "2024-03-09T16:00:02.000Z",
 				}),
 			],
 			NOW,

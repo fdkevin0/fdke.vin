@@ -1,6 +1,7 @@
 ---
+import { env } from "cloudflare:workers";
+import FormattedDate from "@/components/FormattedDate.astro";
 import Note from "@/components/note/Note.astro";
-import NoteInteractions from "@/components/note/NoteInteractions.astro";
 import Pagination from "@/components/Paginator.astro";
 import CopyButton from "@/components/ui/CopyButton.astro";
 import PageLayout from "@/layouts/Base.astro";
@@ -18,94 +19,71 @@ import {
 	type NoteAttachment,
 	type Note as NoteType,
 } from "@/lib/ap/storage";
-import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
+import { parseHttpUrl } from "@/lib/api/http";
 import { siteConfig } from "@/site.config";
-import type { SiteMeta } from "@/types";
 
 export const prerender = false;
 
-const EMPTY_COUNTS: InteractionCounts = { replies: 0, likes: 0, announces: 0 };
+const EMPTY: InteractionCounts = { replies: 0, likes: 0, announces: 0 };
 const slugParam = Astro.params.slug;
 const isListing = slugParam === undefined || /^\d+$/.test(slugParam);
-const env = await requireCloudflareEnv("DATABASE");
+const initial = (r: Interaction) =>
+	(r.actorName ?? r.actorHandle ?? r.actorId).replace(/^@/, "").charAt(0).toUpperCase() || "?";
 
-type ListingData = {
-	type: "listing";
-	meta: SiteMeta;
-	items: { note: NoteType; html: string; counts: InteractionCounts }[];
-	page: number;
-	totalPages: number;
-};
-type DetailData = {
-	type: "detail";
-	meta: SiteMeta;
-	note: NoteType;
-	html: string;
-	attachments: NoteAttachment[];
-	replies: Interaction[];
-	counts: InteractionCounts;
-	permalink: string;
-	handle: string;
-};
-
-let page: ListingData | DetailData;
+let items: { note: NoteType; html: string; counts: InteractionCounts }[] = [];
+let page = 1;
+let totalPages = 1;
+let note: NoteType | null = null;
+let html = "";
+let attachments: NoteAttachment[] = [];
+let replies: Interaction[] = [];
+let counts = EMPTY;
+let meta = { description: "Read my collection of notes", title: "Notes" };
 
 if (isListing) {
-	const PAGE_SIZE = 10;
-	const pageNumber = slugParam ? Number.parseInt(slugParam, 10) : 1;
-	const totalPages = Math.max(1, Math.ceil((await countNotes(env)) / PAGE_SIZE));
-	if (pageNumber < 1 || pageNumber > totalPages) return Astro.rewrite("/404");
-
-	const notes = await listNotes(env, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE });
-	const [counts, htmls] = await Promise.all([
+	page = slugParam ? Number.parseInt(slugParam, 10) : 1;
+	totalPages = Math.max(1, Math.ceil((await countNotes(env)) / 10));
+	if (page < 1 || page > totalPages) return Astro.rewrite("/404");
+	const notes = await listNotes(env, { limit: 10, offset: (page - 1) * 10 });
+	const [countsMap, htmls] = await Promise.all([
 		interactionCounts(
 			env,
 			notes.map((n) => n.id),
 		),
 		Promise.all(notes.map((n) => renderNoteMarkdown(n.content))),
 	]);
-	page = {
-		type: "listing",
-		meta: { description: "Read my collection of notes", title: "Notes" },
-		items: notes.map((note, i) => ({
-			note,
-			html: htmls[i] ?? "",
-			counts: counts.get(note.id) ?? EMPTY_COUNTS,
-		})),
-		page: pageNumber,
-		totalPages,
-	};
+	items = notes.map((n, i) => ({
+		note: n,
+		html: htmls[i] ?? "",
+		counts: countsMap.get(n.id) ?? EMPTY,
+	}));
 } else {
-	const note = await getNoteById(env, slugParam);
+	note = await getNoteById(env, slugParam);
 	if (!note) return Astro.rewrite("/404");
-
-	const [attachments, html, replies, countsMap] = await Promise.all([
+	const [atts, rendered, reps, countsMap] = await Promise.all([
 		listNoteAttachments(env, note.id),
 		renderNoteMarkdown(note.content),
 		listReplies(env, note.id),
 		interactionCounts(env, [note.id]),
 	]);
-	page = {
-		type: "detail",
-		meta: {
-			description:
-				note.summary || `Read my note posted on: ${note.publishDate.toLocaleDateString()}`,
-			title: note.title ?? "Note",
-		},
-		note,
-		html,
-		attachments,
-		replies,
-		counts: countsMap.get(note.id) ?? EMPTY_COUNTS,
-		permalink: new URL(`/notes/${note.id}/`, siteConfig.url).toString(),
-		handle: `@${AP_USERNAME}@${new URL(siteConfig.url).host}`,
+	attachments = atts;
+	html = rendered;
+	replies = reps;
+	counts = countsMap.get(note.id) ?? EMPTY;
+	meta = {
+		description: note.summary || `Read my note posted on: ${note.publishDate.toLocaleDateString()}`,
+		title: note.title ?? "Note",
 	};
 }
+
+const showInteractions = counts.likes > 0 || counts.announces > 0 || replies.length > 0;
+const permalink = note ? new URL(`/notes/${note.id}/`, siteConfig.url).toString() : "";
+const handle = `@${AP_USERNAME}@${new URL(siteConfig.url).host}`;
 ---
 
-<PageLayout meta={page.meta}>
+<PageLayout meta={meta}>
 	{
-		page.type === "listing" ? (
+		isListing ? (
 			<section>
 				<h1 class="title mb-12 flex items-center gap-3">
 					Notes
@@ -114,7 +92,6 @@ if (isListing) {
 						<svg
 							aria-hidden="true"
 							class="h-6 w-6"
-							focusable="false"
 							viewBox="0 0 24 24"
 							fill="none"
 							stroke="currentColor"
@@ -122,15 +99,17 @@ if (isListing) {
 							stroke-linecap="round"
 							stroke-linejoin="round"
 						>
-							<path d="M4 11a9 9 0 0 1 9 9" />
-							<path d="M4 4a16 16 0 0 1 16 16" />
-							<circle cx="5" cy="19" r="1" fill="currentColor" />
+							<>
+								<path d="M4 11a9 9 0 0 1 9 9" />
+								<path d="M4 4a16 16 0 0 1 16 16" />
+								<circle cx="5" cy="19" r="1" fill="currentColor" />
+							</>
 						</svg>
 					</a>
 				</h1>
-				{page.items.length > 0 ? (
+				{items.length > 0 ? (
 					<ul class="mt-6 space-y-8 text-start">
-						{page.items.map((item) => (
+						{items.map((item) => (
 							<li>
 								<Note note={item.note} html={item.html} counts={item.counts} as="h2" isPreview />
 							</li>
@@ -140,21 +119,100 @@ if (isListing) {
 					<p class="text-sm text-zinc-600 dark:text-zinc-300">No notes published yet.</p>
 				)}
 				<Pagination
-					page={page.page}
-					totalPages={page.totalPages}
+					page={page}
+					totalPages={totalPages}
 					hrefForPage={(n) => (n <= 1 ? "/notes/" : `/notes/${n}/`)}
 				/>
 			</section>
 		) : (
-			<>
-				<Note as="h1" note={page.note} html={page.html} attachments={page.attachments} />
-				<section class="border-global-text/15 text-global-text/75 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm">
-					<h2 class="text-global-text/60 text-xs tracking-[0.2em] uppercase">Fediverse</h2>
-					<CopyButton value={page.permalink} label="Copy link" variant="inline" />
-					<CopyButton value={page.handle} label={page.handle} variant="inline" />
-				</section>
-				<NoteInteractions counts={page.counts} replies={page.replies} />
-			</>
+			note && (
+				<>
+					<Note as="h1" note={note} html={html} attachments={attachments} />
+					<section class="border-global-text/15 text-global-text/75 mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-4 text-sm">
+						<h2 class="text-global-text/60 text-xs tracking-[0.2em] uppercase">Fediverse</h2>
+						<CopyButton value={permalink} label="Copy link" variant="inline" />
+						<CopyButton value={handle} label={handle} variant="inline" />
+					</section>
+					{showInteractions && (
+						<section class="mt-10 border-t border-zinc-200 pt-6 dark:border-zinc-800">
+							<div class="flex items-center gap-4 text-sm text-zinc-600 dark:text-zinc-300">
+								<h2 class="text-xs tracking-[0.2em] text-zinc-500 uppercase dark:text-zinc-400">
+									Fediverse
+								</h2>
+								{counts.announces > 0 && <span title="Boosts">🔁 {counts.announces}</span>}
+								{counts.likes > 0 && <span title="Likes">❤️ {counts.likes}</span>}
+								{counts.replies > 0 && <span title="Replies">💬 {counts.replies}</span>}
+							</div>
+							{replies.length > 0 && (
+								<ol class="mt-6 space-y-5">
+									{replies.map((reply) => {
+										const author = reply.actorName ?? reply.actorHandle ?? "Someone";
+										const replyHref = reply.url ? parseHttpUrl(reply.url) : null;
+										return (
+											<li class="flex gap-3">
+												{reply.actorAvatarUrl ? (
+													<img
+														class="h-9 w-9 shrink-0 rounded-full bg-zinc-100 object-cover dark:bg-zinc-800"
+														src={reply.actorAvatarUrl}
+														alt=""
+														width={36}
+														height={36}
+														loading="lazy"
+														decoding="async"
+													/>
+												) : (
+													<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-sm font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+														{initial(reply)}
+													</span>
+												)}
+												<div class="min-w-0 flex-1">
+													<div class="flex flex-wrap items-baseline gap-x-2 text-sm">
+														{replyHref ? (
+															<a
+																href={replyHref}
+																target="_blank"
+																rel="noopener noreferrer nofollow"
+																class="font-medium text-zinc-900 hover:underline dark:text-zinc-100"
+															>
+																{author}
+															</a>
+														) : (
+															<span class="font-medium text-zinc-900 dark:text-zinc-100">
+																{author}
+															</span>
+														)}
+														{reply.actorHandle && (
+															<span class="truncate text-zinc-500 dark:text-zinc-400">
+																{reply.actorHandle}
+															</span>
+														)}
+														{(reply.publishedAt || reply.createdAt) && (
+															<span class="text-zinc-400 dark:text-zinc-500">
+																<FormattedDate
+																	date={new Date(reply.publishedAt ?? reply.createdAt)}
+																	dateTimeOptions={{
+																		year: "numeric",
+																		month: "short",
+																		day: "numeric",
+																	}}
+																/>
+															</span>
+														)}
+													</div>
+													<div
+														class="prose prose-sm mt-1 max-w-none [&>p:last-of-type]:mb-0"
+														set:html={reply.content ?? ""}
+													/>
+												</div>
+											</li>
+										);
+									})}
+								</ol>
+							)}
+						</section>
+					)}
+				</>
+			)
 		)
 	}
 </PageLayout>

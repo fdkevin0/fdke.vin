@@ -7,6 +7,7 @@ import {
 	loadActorKeyPair,
 } from "@/lib/ap/federation";
 import { domainOf, type Note, type NoteAttachment } from "@/lib/ap/storage";
+import { fakeD1, fakeKv } from "@/lib/testing/fake-d1";
 
 const ORIGIN = "https://fdke.vin";
 const NOTE_ID = "01KM1P8N00SAED8ZJQHD5ZW8D6";
@@ -39,43 +40,26 @@ const att = (url: string): NoteAttachment => ({
 });
 
 async function testEnv(): Promise<Env> {
-	const kv = new Map<string, string>();
+	const { db, sqlite } = fakeD1();
+	sqlite
+		.prepare(
+			`INSERT INTO ap_notes (id, content, published_at, updated_at, created_at, source)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
+		)
+		.run(
+			NOTE_ID,
+			"Hello fediverse.",
+			"2026-03-19T00:00:00.000Z",
+			"2026-03-19T00:00:00.000Z",
+			"2026-03-19T00:00:00.000Z",
+			"telegram",
+		);
 	const { privateKey } = await generateCryptoKeyPair("RSASSA-PKCS1-v1_5");
-	const row = {
-		id: NOTE_ID,
-		title: null,
-		content: "Hello fediverse.",
-		summary: null,
-		publishedAt: "2026-03-19T00:00:00.000Z",
-		updatedAt: "2026-03-19T00:00:00.000Z",
-		source: "telegram",
-	};
 	return {
-		AP_FEDIFY_KV: {
-			get: async (k: string, t?: string) => {
-				const v = kv.get(k);
-				return t === "json" && v !== undefined ? JSON.parse(v) : (v ?? null);
-			},
-			put: async (k: string, v: string) => void kv.set(k, v),
-			delete: async (k: string) => void kv.delete(k),
-			list: async (o?: { prefix?: string }) => ({
-				keys: [...kv.keys()].filter((k) => k.startsWith(o?.prefix ?? "")).map((name) => ({ name })),
-				list_complete: true,
-			}),
-		},
+		AP_FEDIFY_KV: fakeKv(),
 		AP_DELIVERY_QUEUE: { send: async () => undefined, sendBatch: async () => undefined },
 		AP_RSA_PRIVATE_KEY: JSON.stringify(await exportJwk(privateKey)),
-		DATABASE: {
-			prepare(sql: string) {
-				const stmt = {
-					bind: () => stmt,
-					first: async () =>
-						sql.includes("COUNT(*)") ? { total: 1 } : sql.includes("ap_notes") ? row : null,
-					all: async () => ({ results: sql.includes("ap_notes") ? [row] : [] }),
-				};
-				return stmt;
-			},
-		},
+		DATABASE: db,
 	} as unknown as Env;
 }
 
@@ -83,10 +67,10 @@ describe("ActivityPub federation", () => {
 	it("serves WebFinger, Actor, Note negotiation, and paginated Outbox", async () => {
 		const env = await testEnv();
 		const fed = await createFederation(env);
-		const wf = await fed.fetch(
-			new Request(`${ORIGIN}/.well-known/webfinger?resource=acct:fdkevin@fdke.vin`),
-			{ contextData: env },
-		);
+		const fetchAp = (url: string, headers: HeadersInit = AP_HEADERS) =>
+			fed.fetch(new Request(url, { headers }), { contextData: env });
+
+		const wf = await fetchAp(`${ORIGIN}/.well-known/webfinger?resource=acct:fdkevin@fdke.vin`, {});
 		expect(wf.status).toBe(200);
 		expect(await wf.json()).toMatchObject({
 			subject: "acct:fdkevin@fdke.vin",
@@ -95,9 +79,7 @@ describe("ActivityPub federation", () => {
 			]),
 		});
 
-		const actor = await fed.fetch(new Request(`${ORIGIN}/actor`, { headers: AP_HEADERS }), {
-			contextData: env,
-		});
+		const actor = await fetchAp(`${ORIGIN}/actor`);
 		expect(actor.status).toBe(200);
 		expect(await actor.json()).toMatchObject({
 			id: `${ORIGIN}/actor`,
@@ -108,9 +90,7 @@ describe("ActivityPub federation", () => {
 			publicKey: { id: `${ORIGIN}/actor#main-key`, owner: `${ORIGIN}/actor` },
 		});
 
-		const apNote = await fed.fetch(new Request(NOTE_URL, { headers: AP_HEADERS }), {
-			contextData: env,
-		});
+		const apNote = await fetchAp(NOTE_URL);
 		expect(apNote.status).toBe(200);
 		expect(await apNote.json()).toMatchObject({
 			type: "Note",
@@ -124,24 +104,14 @@ describe("ActivityPub federation", () => {
 		});
 		expect(await html.text()).toBe("astro");
 
-		const outbox = await fed.fetch(
-			new Request(`${ORIGIN}/users/fdkevin/outbox`, { headers: AP_HEADERS }),
-			{
-				contextData: env,
-			},
-		);
+		const outbox = await fetchAp(`${ORIGIN}/users/fdkevin/outbox`);
 		expect(await outbox.json()).toMatchObject({
 			type: "OrderedCollection",
 			totalItems: 1,
 			first: `${ORIGIN}/users/fdkevin/outbox?cursor=0`,
 		});
 
-		const page = await fed.fetch(
-			new Request(`${ORIGIN}/users/fdkevin/outbox?cursor=0`, { headers: AP_HEADERS }),
-			{
-				contextData: env,
-			},
-		);
+		const page = await fetchAp(`${ORIGIN}/users/fdkevin/outbox?cursor=0`);
 		expect(await page.json()).toMatchObject({
 			type: "OrderedCollectionPage",
 			orderedItems: [

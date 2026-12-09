@@ -1,12 +1,7 @@
 import { CLOUDFLARE_POLICY_AUD, CLOUDFLARE_TEAM_DOMAIN } from "astro:env/server";
-import { defineMiddleware, sequence } from "astro:middleware";
+import { defineMiddleware } from "astro:middleware";
 import { jsonError } from "@/lib/api/http";
-import { verifyApiToken } from "@/lib/api/tokens/storage";
-import {
-	getLocalMockUser,
-	parseAudienceList,
-	verifyCloudflareAccessToken,
-} from "@/lib/cloudflare-access";
+import { parseAudienceList, verifyCloudflareAccessToken } from "@/lib/cloudflare-access";
 import {
 	DEFAULT_SITE_LANG,
 	getAcceptLanguageSiteLang,
@@ -17,55 +12,44 @@ import {
 } from "@/lib/i18n";
 import { matchProtectedRoute } from "@/lib/protected-routes";
 
-/** Resolves the reader's language before anything else needs it. */
-const localeMiddleware = defineMiddleware(async (context, next) => {
-	if (context.isPrerendered) {
-		context.locals.siteCountry = null;
-		context.locals.siteDefaultLang = DEFAULT_SITE_LANG;
-		return next();
-	}
+export const onRequest = defineMiddleware(async (context, next) => {
+	const { url, locals, cookies, isPrerendered } = context;
+	const headers = isPrerendered ? null : context.request.headers;
 
-	const headers = context.request.headers;
-	const country = headers.get("cf-ipcountry");
-	context.locals.siteCountry = country;
-
-	const rawCookie = context.cookies.get(SITE_LANG_COOKIE_KEY)?.value;
-	const chosenLang =
-		normalizeSiteLang(context.url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) ??
-		normalizeSiteLang(rawCookie);
-
-	if (chosenLang) {
-		context.locals.siteDefaultLang = chosenLang;
-		if (rawCookie !== chosenLang) {
-			context.cookies.set(SITE_LANG_COOKIE_KEY, chosenLang, {
-				path: "/",
-				maxAge: 31_536_000,
-				sameSite: "lax",
-				secure: context.url.protocol === "https:",
-			});
+	if (!headers) {
+		locals.siteCountry = null;
+		locals.siteDefaultLang = DEFAULT_SITE_LANG;
+	} else {
+		const country = headers.get("cf-ipcountry");
+		locals.siteCountry = country;
+		const rawCookie = cookies.get(SITE_LANG_COOKIE_KEY)?.value;
+		const chosen =
+			normalizeSiteLang(url.searchParams.get(SITE_LANG_QUERY_KEY) ?? undefined) ??
+			normalizeSiteLang(rawCookie);
+		if (chosen) {
+			locals.siteDefaultLang = chosen;
+			if (rawCookie !== chosen) {
+				cookies.set(SITE_LANG_COOKIE_KEY, chosen, {
+					path: "/",
+					maxAge: 31_536_000,
+					sameSite: "lax",
+					secure: url.protocol === "https:",
+				});
+			}
+		} else {
+			locals.siteDefaultLang =
+				getAcceptLanguageSiteLang(headers.get("accept-language")) ??
+				getCountrySiteLang(country ?? undefined);
 		}
-		return next();
 	}
 
-	context.locals.siteDefaultLang =
-		getAcceptLanguageSiteLang(headers.get("accept-language")) ??
-		getCountrySiteLang(country ?? undefined);
-	return next();
-});
-
-/** Gates protected routes on an Access session or a scoped API token. */
-const authMiddleware = defineMiddleware(async (context, next) => {
-	const { url } = context;
-	context.locals.apiToken = null;
-	context.locals.accessClaims = null;
+	locals.user = null;
+	locals.apiToken = null;
+	locals.accessClaims = null;
 
 	const route = matchProtectedRoute(url.pathname);
-	if (!route.protected) {
-		context.locals.user = null;
-		return next();
-	}
+	if (!route.protected) return next();
 
-	const headers = context.isPrerendered ? null : context.request.headers;
 	const unauth = () => {
 		if (url.pathname.startsWith("/api/")) return jsonError(401, "Unauthorized");
 		const authUrl = new URL("/auth", url);
@@ -73,15 +57,17 @@ const authMiddleware = defineMiddleware(async (context, next) => {
 		return Response.redirect(authUrl);
 	};
 
-	const authorization = headers?.get("authorization");
-	const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
+	const authHeader = headers?.get("authorization");
+	const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
 	if (route.scope && bearerToken) {
 		try {
+			// Dynamic import keeps `cloudflare:workers` out of Node prerendering during `astro build`.
+			const { verifyApiToken } = await import("@/lib/api/tokens/storage");
 			const verified = await verifyApiToken(bearerToken, route.scope);
 			if (verified) {
 				const { id, scopes, ownerEmail } = verified.token;
-				context.locals.user = verified.owner;
-				context.locals.apiToken = { id, scopes, ownerEmail };
+				locals.user = verified.owner;
+				locals.apiToken = { id, scopes, ownerEmail };
 				return next();
 			}
 		} catch (error) {
@@ -91,9 +77,12 @@ const authMiddleware = defineMiddleware(async (context, next) => {
 	}
 
 	if (import.meta.env.DEV) {
-		const mockUser = getLocalMockUser();
-		context.locals.user = mockUser;
-		console.log("[auth:access] Bypassed for local dev - using mock user:", mockUser.email);
+		locals.user = {
+			email: "local-dev@example.com",
+			name: "Local Developer",
+			uid: "local-dev-uid",
+			common_name: "local-dev",
+		};
 		return next();
 	}
 
@@ -103,8 +92,7 @@ const authMiddleware = defineMiddleware(async (context, next) => {
 		return new Response("Server configuration error", { status: 500 });
 	}
 
-	const token =
-		headers?.get("cf-access-jwt-assertion") || context.cookies.get("CF_Authorization")?.value;
+	const token = headers?.get("cf-access-jwt-assertion") || cookies.get("CF_Authorization")?.value;
 	if (!token) return unauth();
 
 	try {
@@ -113,14 +101,11 @@ const authMiddleware = defineMiddleware(async (context, next) => {
 			teamDomain: CLOUDFLARE_TEAM_DOMAIN,
 			policyAud,
 		});
-		context.locals.user = verified.user;
-		// Cached on locals so session views do not trigger a second JWKS lookup.
-		context.locals.accessClaims = verified.claims;
+		locals.user = verified.user;
+		locals.accessClaims = verified.claims;
 		return next();
 	} catch (error) {
 		console.error("Cloudflare Access JWT validation failed:", error);
 		return unauth();
 	}
 });
-
-export const onRequest = sequence(localeMiddleware, authMiddleware);

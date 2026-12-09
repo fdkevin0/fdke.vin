@@ -1,7 +1,6 @@
 export const FEED_COORDINATOR_NAME = "global-feed-pool";
 export const RSS_FETCH_QUEUE_NAME = "rss-fetch-queue";
 export const RSS_AI_QUEUE_NAME = "rss-ai-queue";
-export const FEED_TRANSLATION_MODEL = "@cf/google/gemma-3-12b-it";
 
 export interface FeedSource {
 	id: string;
@@ -38,10 +37,6 @@ export interface FeedFetchMessage {
 	feedId: string;
 	feedUrl: string;
 	aiTranslationEnabled: boolean;
-}
-
-export interface FeedAiMessage {
-	itemId: string;
 }
 
 export interface FeedRunState {

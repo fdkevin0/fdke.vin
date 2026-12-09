@@ -1,10 +1,10 @@
 ---
-import { render } from "astro:content";
+import { getCollection, render } from "astro:content";
 import PostPreview from "@/components/blog/PostPreview.astro";
 import Pagination from "@/components/Paginator.astro";
-import { getPostsByLang, getTagMeta, paginate } from "@/data/post";
+import { getPostsByLang, paginate } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
-import { getRequestSiteLang, getTagPath, getTagsIndexPath, hasExplicitSiteLang } from "@/lib/i18n";
+import { hasExplicitSiteLang, withSiteLangQuery } from "@/lib/i18n";
 
 export const prerender = false;
 
@@ -12,14 +12,18 @@ const { tag, page: pageParam } = Astro.params;
 if (!tag || (pageParam !== undefined && !/^\d+$/.test(pageParam))) return Astro.rewrite("/404");
 
 const pageNumber = pageParam ? Number.parseInt(pageParam, 10) : 1;
-const blogLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
+const blogLang = Astro.locals.siteDefaultLang;
 const explicitLang = hasExplicitSiteLang(Astro.url);
-const taggedPosts = (await getPostsByLang(blogLang)).filter((post) => post.data.tags.includes(tag));
-const paged = paginate(taggedPosts, pageNumber);
+const link = (path: string) => withSiteLangQuery(path, blogLang, explicitLang);
+const paged = paginate(
+	(await getPostsByLang(blogLang)).filter((post) => post.data.tags.includes(tag)),
+	pageNumber,
+);
 if (!paged) return Astro.rewrite("/404");
 
-const tagMeta = await getTagMeta(tag);
+const tagMeta = (await getCollection("tag", (entry) => entry.id === tag))[0];
 const TagContent = tagMeta ? (await render(tagMeta)).Content : null;
+const heading = tagMeta?.data.title ?? `Posts about ${tag}`;
 ---
 
 <PageLayout
@@ -27,19 +31,19 @@ const TagContent = tagMeta ? (await render(tagMeta)).Content : null;
 		blogLanguage: blogLang,
 		description: tagMeta?.data.description ?? `View all posts with the tag - ${tag}`,
 		showLanguageSwitcher: true,
-		title: tagMeta?.data.title ?? `Posts about ${tag}`,
+		title: heading,
 	}}
 >
 	<nav class="mb-8" aria-label="Breadcrumbs">
 		<ul class="flex items-center">
 			<li class="flex items-center">
-				<a class="text-accent" href={getTagsIndexPath(blogLang, explicitLang)}>Tags</a>
+				<a class="text-accent" href={link("/tags/")}>Tags</a>
 				<span class="mx-1.5">/</span>
 			</li>
 			<li aria-current="page"><span aria-hidden="true">#</span>{tag}</li>
 		</ul>
 	</nav>
-	<h1 class="title capitalize">{tagMeta?.data.title ?? `Posts about ${tag}`}</h1>
+	<h1 class="title capitalize">{heading}</h1>
 	<div class="prose prose-sm mb-16 max-w-none">
 		{tagMeta?.data.description && <p>{tagMeta.data.description}</p>}
 		{TagContent && <TagContent />}
@@ -56,7 +60,7 @@ const TagContent = tagMeta ? (await render(tagMeta)).Content : null;
 	<Pagination
 		page={pageNumber}
 		totalPages={paged.totalPages}
-		hrefForPage={(p) => getTagPath(tag, blogLang, p, explicitLang)}
+		hrefForPage={(p) => link(p === 1 ? `/tags/${tag}/` : `/tags/${tag}/${p}/`)}
 		prevText="← Previous Tags"
 		nextText="Next Tags →"
 	/>

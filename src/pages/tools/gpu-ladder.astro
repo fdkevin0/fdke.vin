@@ -1,5 +1,5 @@
 ---
-import PageLayout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 import { DATA_SOURCES_REGISTRY, formatModelShortName, MODEL_CATALOG } from "@/lib/tools/gpu-ladder";
 
 const MODEL_GROUPS = [
@@ -25,11 +25,6 @@ const FILTERS = [
 	["Vendor", "Vendor", "vendor-filter", "all,NVIDIA,AMD,Apple,Huawei,Intel,Google"],
 	["Hardware", "Native precision", "cap-filter", "all,fp8,int4,bf16,fp16,int8"],
 ] as const;
-const LEGEND = [
-	["measured", "bg-accent"],
-	["ceiling", "border-r-[1.5px] border-[var(--gl-bar-cap)] bg-[var(--gl-bar-ceiling)]"],
-] as const;
-
 const BOX =
 	"rounded-[3px] border border-global-text/24 bg-global-bg px-2 text-xs leading-tight text-accent-2 transition-colors hover:border-global-text/56";
 const BTN = "cursor-pointer text-xs text-global-text/56 transition-colors hover:text-accent-2";
@@ -54,7 +49,7 @@ const mk =
 	(k: string, cls: string, aria: string, def: string, role?: "radio" | "tab") => (v: string) => ({
 		type: "button" as const,
 		class: cls,
-		[aria]: String(v === def),
+		[aria]: v === def ? "true" : "false",
 		[k]: v,
 		...(role ? { role } : {}),
 	});
@@ -75,27 +70,21 @@ const fldA = (k: string, min: string, step: string, value: string) => ({
 	[`data-${k}`]: "",
 });
 const CHEVRON = `<svg aria-hidden="true" class="gl-chevron size-3 flex-none transition-transform duration-150" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const META = {
-	title: "GPU Ladder",
-	description:
-		"LLM Roofline throughput ceilings and empirical GPU efficiency across AI accelerators.",
-};
 ---
 
-<PageLayout meta={META}>
-	<section class="gl-root space-y-6" data-gpu-ladder>
-		<header class="space-y-2">
-			<a href="/tools/" class="cactus-link text-xs">Tools</a>
-			<h1 class="title">GPU ladder</h1>
-		</header>
-
-		<!-- Depth 0: Primary Workload Controls -->
+<SectionLayout
+	title="GPU ladder"
+	metaTitle="GPU Ladder"
+	description="LLM Roofline throughput ceilings and empirical GPU efficiency across AI accelerators."
+	crumbs={[["Tools", "/tools/"], ["GPU ladder"]]}
+>
+	<div class="gl-root space-y-6" data-gpu-ladder>
 		<div class="space-y-2.5">
 			<div class="flex flex-wrap items-stretch gap-2">
 				<select class={C.select} aria-label="Model" data-model-select>
 					{
 						MODEL_GROUPS.map(([label, models]) => (
-							<optgroup label={label}>
+							<optgroup {label}>
 								{models.map((m) => (
 									<option value={m.id} selected={m.id === "qwen3-32b"}>
 										{formatModelShortName(m)} · {m.totalParamsB}B
@@ -105,9 +94,9 @@ const META = {
 							</optgroup>
 						))
 					}
-					<optgroup label="Custom"
-						><option value="custom" data-custom-option>Custom / HuggingFace repo…</option></optgroup
-					>
+					<optgroup label="Custom">
+						<option value="custom" data-custom-option>Custom / HuggingFace repo…</option>
+					</optgroup>
 				</select>
 				{
 					SEGS.map(([l, k, s]) => (
@@ -146,10 +135,8 @@ const META = {
 					{
 						FIELDS.map(([l, k, mn, st, v]) => (
 							<label class="text-global-text/56 flex flex-col gap-1 text-[11px]">
-								<>
-									<span>{l}</span>
-									<input {...fldA(k, mn, st, v)} />
-								</>
+								<span>{l}</span>
+								<input {...fldA(k, mn, st, v)} />
 							</label>
 						))
 					}
@@ -157,7 +144,6 @@ const META = {
 			</div>
 		</div>
 
-		<!-- Metric Axis & On-Demand Filter Bar -->
 		<div>
 			<div
 				class="border-global-text/24 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b"
@@ -213,15 +199,17 @@ const META = {
 			</div>
 		</div>
 
-		<!-- Depth 1: Horizon Ledger -->
 		<div class="space-y-2">
 			<div
 				class="text-global-text/56 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums"
 			>
-				<span data-result-count>31 configurations</span>
+				<span data-result-count>37 configurations</span>
 				<div class="inline-flex items-center gap-3.5" data-bar-legend>
 					{
-						LEGEND.map(([l, cls]) => (
+						[
+							["measured", "bg-accent"],
+							["ceiling", "border-r-[1.5px] border-[var(--gl-bar-cap)] bg-[var(--gl-bar-ceiling)]"],
+						].map(([l, cls]) => (
 							<span class="inline-flex items-center gap-1.5">
 								<span
 									class={`inline-block h-[3px] w-3.5 rounded-[1px] ${cls}`}
@@ -236,7 +224,6 @@ const META = {
 			<div data-ladder-region></div>
 		</div>
 
-		<!-- Colophon -->
 		<details class="border-global-text/12 border-t pt-3">
 			<summary class={C.summary}
 				><span>Methodology &amp; primary sources</span><Fragment set:html={CHEVRON} /></summary
@@ -269,8 +256,8 @@ const META = {
 				</ul>
 			</div>
 		</details>
-	</section>
-</PageLayout>
+	</div>
+</SectionLayout>
 
 <style is:global>
 	.gl-root {
@@ -322,12 +309,6 @@ const META = {
 	const STORAGE_KEY = "fdkevin:gpu-ladder:submissions:v2";
 	const BUILTIN_IDS = new Set(gl.INITIAL_COMMUNITY_SUBMISSIONS.map((s) => s.id));
 	const GPU_COUNTS = [1, 2, 4, 8, 16] as const;
-	const PRECS = ["fp16", "fp8", "int8", "int4"] as const;
-	const SORTS = "decodeSingleTps,actualDecodeTps,prefillTps,memBandwidthGbs,computeTflops".split(
-		",",
-	) as gl.LadderSortMetric[];
-	const VENDORS: readonly gl.GpuVendor[] = ["NVIDIA", "AMD", "Apple", "Huawei", "Intel", "Google"];
-	const CAPS: readonly gl.HardwarePrecision[] = ["fp8", "int4", "bf16", "fp16", "int8"];
 	const [loc, f1] = [(n: number) => n.toLocaleString(), (n: number) => n.toFixed(1)];
 	const chevron = (ex = "") =>
 		`<svg aria-hidden="true" class="gl-chevron size-3 flex-none transition-transform duration-150 ${ex}" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -366,9 +347,7 @@ const META = {
 		try {
 			if (list.length) localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
 			else localStorage.removeItem(STORAGE_KEY);
-		} catch {
-			/* quota */
-		}
+		} catch {}
 	};
 
 	const renderTelemetry = (t: gl.TheoreticalEvaluation, a: gl.ResolvedActualBenchmark) => {
@@ -407,12 +386,11 @@ const META = {
 		const head = `<th class="${th} text-left">Model</th><th class="${th} text-left">Params</th><th class="${th} text-right">VRAM</th><th class="${th} text-right">Prefill</th><th class="${th} text-right">Decode</th>`;
 		const body = gl.MODEL_CATALOG.map((m) => {
 			const ev = gl.evaluateGpuPerformance(gpu, m, w);
-			const [oom, p] = [
-				ev.vramStatus === "oom",
+			const oom = ev.vramStatus === "oom";
+			const p =
 				m.architecture === "moe"
 					? `${m.totalParamsB}B / ${m.activeParamsB}B`
-					: `${m.totalParamsB}B`,
-			];
+					: `${m.totalParamsB}B`;
 			return `<tr class="[&:last-child>td]:border-b-0${oom ? " opacity-55" : ""}"><td class="${td}">${extLink(gl.formatModelShortName(m), `https://huggingface.co/${m.hfRepoId}`, "cactus-link font-medium")}</td><td class="${td} whitespace-nowrap text-global-text/56 tabular-nums">${esc(p)}</td><td class="${td} text-right whitespace-nowrap tabular-nums">${f1(ev.totalVramGb)} / ${ev.availableVramGb} GB</td><td class="${td} text-right whitespace-nowrap tabular-nums">${oom ? "—" : `${loc(Math.round(ev.prefillTps))} tok/s`}</td><td class="${td} text-right whitespace-nowrap tabular-nums ${oom ? "text-global-text/56" : "font-semibold text-accent-2"}">${oom ? `Short ${f1(ev.totalVramGb - ev.availableVramGb)} GB` : `${f1(ev.decodeSingleTps)} tok/s`}</td></tr>`;
 		}).join("");
 		return `<div class="mt-3 overflow-x-auto"><table class="w-full border-collapse text-xs"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
@@ -424,9 +402,8 @@ const META = {
 		w: gl.WorkloadConfig,
 		m: gl.LlmModelSpec,
 	) => {
-		const cVal = (k: "fp16" | "bf16" | "fp8" | "int8" | "int4") => g[`${k}Tflops`];
 		const dense = (["fp16", "bf16", "fp8", "int8", "int4"] as const)
-			.flatMap((k) => (cVal(k) ? [`${k.toUpperCase()} ${loc(cVal(k) ?? 0)}`] : []))
+			.flatMap((k) => (g[`${k}Tflops`] ? [`${k.toUpperCase()} ${loc(g[`${k}Tflops`] ?? 0)}`] : []))
 			.join(" · ");
 		const dl = (title: string, rows: [string, string, boolean?][]) =>
 			`<div><h3 class="border-b border-global-text/12 pb-[0.35rem] text-[11px] font-semibold text-global-text/56">${title}</h3><dl>${rows.map(([k, v, raw]) => `<div class="flex items-baseline justify-between gap-4 border-b border-global-text/12 py-1.5 text-xs last:border-b-0"><dt class="flex-none text-global-text/56">${k}</dt><dd class="text-right text-accent-2 tabular-nums [overflow-wrap:anywhere]">${raw ? v : esc(v)}</dd></div>`).join("")}</dl></div>`;
@@ -471,7 +448,6 @@ const META = {
 		const ladder = $("ladder-region");
 		const def = gl.MODEL_CATALOG.find((m) => m.id === "qwen3-32b") ?? gl.MODEL_CATALOG[0];
 		if (!def) throw new Error("MODEL_CATALOG must not be empty.");
-		const blankDraft = () => ({ decode: "", prefill: "", engine: "", notes: "", count: 0 });
 		const state = {
 			model: { ...def } as gl.LlmModelSpec,
 			moeLocked: def.architecture === "moe",
@@ -484,7 +460,6 @@ const META = {
 			expandedId: null as string | null,
 			tab: "submissions" as DossierTab,
 			logOpen: false,
-			draft: blankDraft(),
 		};
 		const applyModel = (spec: gl.LlmModelSpec, sel: string, useDefPrec = false) => {
 			state.model = { ...spec };
@@ -512,6 +487,11 @@ const META = {
 			for (const el of root.querySelectorAll<HTMLElement>(`[data-${k}]`))
 				el.setAttribute(`aria-${a}`, String(el.getAttribute(`data-${k}`) === v));
 		};
+		const attrVals = (k: string) =>
+			[...root.querySelectorAll<HTMLElement>(`[data-${k}]`)]
+				.map((e) => e.getAttribute(`data-${k}`) ?? "")
+				.filter((v) => v && v !== "all");
+
 		const syncControls = (w: gl.WorkloadConfig) => {
 			setAria("precision", "checked", state.precision);
 			setAria("gpu-count", "checked", String(state.gpuCount));
@@ -552,25 +532,25 @@ const META = {
 
 		const hydrateFromUrl = () => {
 			const p = new URLSearchParams(location.search);
-			const pick = <T extends string>(k: string, l: readonly T[]) => l.find((v) => v === p.get(k));
+			const pick = (k: string, attr: string) => attrVals(attr).find((v) => v === p.get(k));
 			const found = gl.MODEL_CATALOG.find((m) => m.id === p.get("model"));
 			if (found) applyModel(found, found.id);
-			state.precision = pick("q", PRECS) ?? state.precision;
+			state.precision = (pick("q", "precision") as gl.Precision) ?? state.precision;
 			const n = Number(p.get("n"));
 			if (GPU_COUNTS.includes(n as (typeof GPU_COUNTS)[number])) state.gpuCount = n;
-			state.sort = pick("sort", SORTS) ?? state.sort;
-			state.vendor = pick("vendor", VENDORS) ?? state.vendor;
-			state.cap = pick("cap", CAPS) ?? state.cap;
+			state.sort = (pick("sort", "sort-metric") as gl.LadderSortMetric) ?? state.sort;
+			state.vendor = (pick("vendor", "vendor-filter") as gl.GpuVendor) ?? state.vendor;
+			state.cap = (pick("cap", "cap-filter") as gl.HardwarePrecision) ?? state.cap;
 			if (p.get("fit") === "1") hideOom.checked = true;
 			const gpuId = p.get("gpu");
 			if (gpuId && gl.GPU_CATALOG.some((g) => g.id === gpuId)) state.expandedId = gpuId;
 		};
 
-		const liveDiag = (gpu: gl.GpuSpec, w: gl.WorkloadConfig) => {
-			const [dec, pf] = [Number(state.draft.decode), Number(state.draft.prefill)];
+		const liveDiag = (gpu: gl.GpuSpec, w: gl.WorkloadConfig, fd?: FormData) => {
+			const [dec, pf] = [Number(fd?.get("decode")), Number(fd?.get("prefill"))];
 			if (!(dec > 0 || pf > 0))
 				return "Enter measured tok/s to compute MBU and MFU against Roofline limits.";
-			const nw = { ...w, gpuCount: Math.max(1, state.draft.count || w.gpuCount) };
+			const nw = { ...w, gpuCount: Math.max(1, Number(fd?.get("count")) || w.gpuCount) };
 			const r = gl.evaluateUserSubmission(
 				gl.evaluateGpuPerformance(gpu, state.model, nw),
 				pf > 0 ? pf : null,
@@ -583,20 +563,23 @@ const META = {
 			const actual = gl.resolveActualBenchmarkForGpu(gpu, theo, subs);
 			const bw = gpu.memBandwidthGbs * w.gpuCount;
 			const compute = gl.getHardwareTflopsByCapability(gpu, state.cap) * w.gpuCount;
-			let metric = theo.decodeSingleTps;
-			if (state.sort === "memBandwidthGbs") metric = bw;
-			else if (state.sort === "computeTflops") metric = compute;
-			else if (theo.vramStatus === "oom") metric = 0;
-			else if (state.sort === "actualDecodeTps") metric = actual.actualDecodeTps ?? 0;
-			else if (state.sort === "prefillTps") metric = theo.prefillTps;
+			const oom = theo.vramStatus === "oom";
+			const metric = {
+				memBandwidthGbs: bw,
+				computeTflops: compute,
+				decodeSingleTps: oom ? 0 : theo.decodeSingleTps,
+				actualDecodeTps: oom ? 0 : (actual.actualDecodeTps ?? 0),
+				prefillTps: oom ? 0 : theo.prefillTps,
+			}[state.sort];
 			return { gpu, theo, actual, bw, compute, metric };
 		};
 		type Row = ReturnType<typeof evalRow>;
+
 		const renderSubs = (item: Row, w: gl.WorkloadConfig, gs: gl.RealWorldSubmission[]) => {
-			const [{ gpu, theo: t }, d, n0] = [item, state.draft, state.draft.count || w.gpuCount];
+			const { gpu, theo: t } = item;
 			const fld = "flex flex-col gap-1 text-[11px] text-global-text/56";
 			const formHtml = state.logOpen
-				? `<form class="mt-3 space-y-3 rounded-[3px] border border-global-text/12 bg-global-bg p-3" data-log-form data-gpu-id="${esc(gpu.id)}"><div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4"><label class="${fld}"><span>GPUs</span><select class="h-[2.125rem] rounded-[3px] border border-global-text/24 bg-global-bg px-2 text-xs leading-tight text-accent-2 transition-colors hover:border-global-text/56" data-draft="count">${GPU_COUNTS.map((n) => `<option value="${n}"${n === n0 ? " selected" : ""}>${n}×</option>`).join("")}</select></label><label class="${fld}"><span>Decode (tok/s)</span><input class="${CLS.inp} tabular-nums" type="number" min="0.1" step="0.1" required value="${esc(d.decode)}" placeholder="${t.vramStatus === "oom" ? "40.0" : f1(t.decodeSingleTps * 0.78)}" data-draft="decode"/></label><label class="${fld}"><span>Prefill (tok/s)</span><input class="${CLS.inp} tabular-nums" type="number" min="1" step="1" value="${esc(d.prefill)}" placeholder="${t.vramStatus === "oom" ? "5000" : String(Math.round(t.prefillTps * 0.72))}" data-draft="prefill"/></label><label class="${fld}"><span>Engine</span><input class="${CLS.inp}" type="text" required value="${esc(d.engine)}" placeholder="vLLM, SGLang, llama.cpp…" data-draft="engine"/></label></div><div class="flex flex-wrap items-end gap-2.5"><label class="${fld} min-w-0 flex-1"><span>Notes</span><input class="${CLS.inp}" type="text" value="${esc(d.notes)}" placeholder="Kernel, quant, or interconnect notes" data-draft="notes"/></label><button type="submit" class="${CLS.btn}">Save locally</button></div><p class="text-[11px] text-global-text/56 tabular-nums" data-live-diag>${esc(liveDiag(gpu, w))}</p></form>`
+				? `<form class="mt-3 space-y-3 rounded-[3px] border border-global-text/12 bg-global-bg p-3" data-log-form data-gpu-id="${esc(gpu.id)}"><div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4"><label class="${fld}"><span>GPUs</span><select class="h-[2.125rem] rounded-[3px] border border-global-text/24 bg-global-bg px-2 text-xs leading-tight text-accent-2 transition-colors hover:border-global-text/56" name="count">${GPU_COUNTS.map((n) => `<option value="${n}"${n === w.gpuCount ? " selected" : ""}>${n}×</option>`).join("")}</select></label><label class="${fld}"><span>Decode (tok/s)</span><input class="${CLS.inp} tabular-nums" name="decode" type="number" min="0.1" step="0.1" required placeholder="${t.vramStatus === "oom" ? "40.0" : f1(t.decodeSingleTps * 0.78)}"/></label><label class="${fld}"><span>Prefill (tok/s)</span><input class="${CLS.inp} tabular-nums" name="prefill" type="number" min="1" step="1" placeholder="${t.vramStatus === "oom" ? "5000" : String(Math.round(t.prefillTps * 0.72))}"/></label><label class="${fld}"><span>Engine</span><input class="${CLS.inp}" name="engine" type="text" required placeholder="vLLM, SGLang, llama.cpp…"/></label></div><div class="flex flex-wrap items-end gap-2.5"><label class="${fld} min-w-0 flex-1"><span>Notes</span><input class="${CLS.inp}" name="notes" type="text" placeholder="Kernel, quant, or interconnect notes"/></label><button type="submit" class="${CLS.btn}">Save locally</button></div><p class="text-[11px] text-global-text/56 tabular-nums" data-live-diag>${esc(liveDiag(gpu, w))}</p></form>`
 				: "";
 			if (!gs.length)
 				return `<div>${formHtml}<div class="mt-3 flex flex-wrap items-center gap-2 text-xs"><span class="text-global-text/56">No empirical runs recorded for this accelerator yet.</span>${state.logOpen ? "" : `<button type="button" class="${CLS.link}" data-action="open-log">Log a measurement</button>`}</div></div>`;
@@ -616,12 +599,21 @@ const META = {
 		};
 		const rowMetric = (i: Row, isOom: boolean): [string, string, string] => {
 			const [t, a, s] = [i.theo, i.actual.actualDecodeTps, state.sort];
-			const cap = state.cap === "all" ? "FP16" : state.cap.toUpperCase();
-			const [vram, d1] = [`${f1(t.totalVramGb)} / ${t.availableVramGb} GB`, f1(t.decodeSingleTps)];
-			if (isOom) return [vram, `short ${f1(t.totalVramGb - t.availableVramGb)}`, "GB"];
-			const dec = t.vramStatus === "oom" ? "OOM" : `${d1} tok/s`;
-			if (s === "memBandwidthGbs") return [dec, loc(i.bw), "GB/s"];
-			if (s === "computeTflops") return [`${loc(i.bw)} GB/s`, loc(i.compute), `${cap} TFLOPS`];
+			const d1 = f1(t.decodeSingleTps);
+			if (isOom)
+				return [
+					`${f1(t.totalVramGb)} / ${t.availableVramGb} GB`,
+					`short ${f1(t.totalVramGb - t.availableVramGb)}`,
+					"GB",
+				];
+			if (s === "memBandwidthGbs")
+				return [t.vramStatus === "oom" ? "OOM" : `${d1} tok/s`, loc(i.bw), "GB/s"];
+			if (s === "computeTflops")
+				return [
+					`${loc(i.bw)} GB/s`,
+					loc(i.compute),
+					`${state.cap === "all" ? "FP16" : state.cap.toUpperCase()} TFLOPS`,
+				];
 			if (s === "actualDecodeTps") return [`ceiling ${d1}`, a != null ? f1(a) : "—", "tok/s"];
 			if (s === "prefillTps")
 				return [`TTFT ${t.ttftMs.toFixed(0)} ms`, loc(Math.round(t.prefillTps)), "tok/s"];
@@ -651,11 +643,12 @@ const META = {
 			const [countEl, legendEl] = [$("result-count"), $("bar-legend")];
 			legendEl.classList.toggle("hidden", !isDec);
 
-			const match = (g: gl.GpuSpec) =>
-				gl.gpuSupportsHardwarePrecision(g, state.cap) &&
-				(state.vendor === "all" || g.vendor === state.vendor) &&
-				(!q || [g.name, g.architecture, g.vendor].some((s) => s.toLowerCase().includes(q)));
-			const filtered = gl.GPU_CATALOG.filter(match).map((g) => evalRow(g, w, subs));
+			const filtered = gl.GPU_CATALOG.filter(
+				(g) =>
+					gl.gpuSupportsHardwarePrecision(g, state.cap) &&
+					(state.vendor === "all" || g.vendor === state.vendor) &&
+					(!q || [g.name, g.architecture, g.vendor].some((s) => s.toLowerCase().includes(q))),
+			).map((g) => evalRow(g, w, subs));
 
 			const dossier = (item: Row) => {
 				const gs = subs.filter((s) => s.gpuId === item.gpu.id);
@@ -671,11 +664,7 @@ const META = {
 							: renderHardware(item.gpu, item.theo, w, state.model);
 				const tb = (id: DossierTab, l: string) =>
 					`<button type="button" role="tab" class="${CLS.tab}" aria-selected="${state.tab === id}" data-focus-id="tab:${id}" data-dossier-tab="${id}">${esc(l)}</button>`;
-				const tBtns =
-					tb("submissions", `Benchmarks (${gs.length})`) +
-					tb("models-matrix", "All models") +
-					tb("hw-specs", "Hardware");
-				return `<div class="border-t border-global-text/12 py-3.5 pr-3 pl-3 min-[541px]:pl-[2.125rem]">${renderTelemetry(item.theo, item.actual)}<div class="mt-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-global-text/12"><div class="-mb-px flex items-center gap-1" role="tablist">${tBtns}</div>${acts}</div>${body}</div>`;
+				return `<div class="border-t border-global-text/12 py-3.5 pr-3 pl-3 min-[541px]:pl-[2.125rem]">${renderTelemetry(item.theo, item.actual)}<div class="mt-3.5 flex flex-wrap items-end justify-between gap-2 border-b border-global-text/12"><div class="-mb-px flex items-center gap-1" role="tablist">${tb("submissions", `Benchmarks (${gs.length})`)}${tb("models-matrix", "All models")}${tb("hw-specs", "Hardware")}</div>${acts}</div>${body}</div>`;
 			};
 
 			const ledger = (items: Row[], maxS: number, isOom: boolean) =>
@@ -692,11 +681,9 @@ const META = {
 							aD != null
 								? `<div class="absolute inset-y-0 left-0 z-[2] bg-accent" style="width:${pct(aD, 1.5)}%"></div>`
 								: "";
-						const trk =
-							"relative mt-[0.4rem] ml-[2.125rem] h-[3px] overflow-hidden rounded-[1px] bg-[var(--gl-bar-track)]";
 						const bar = isOom
 							? ""
-							: `<div class="${trk}">${isDec ? `<div class="absolute inset-y-0 left-0 z-[1] bg-[var(--gl-bar-ceiling)]" style="width:${tP}%"></div><div class="absolute inset-y-0 z-[3] w-[1.5px] bg-[var(--gl-bar-cap)]" style="left:calc(${tP}% - 1.5px)"></div>${aBar}` : `<div class="gl-bar-single absolute inset-y-0 left-0 bg-[var(--gl-bar-fill)] transition-colors" style="width:${pct(metric)}%"></div>`}</div>`;
+							: `<div class="relative mt-[0.4rem] ml-[2.125rem] h-[3px] overflow-hidden rounded-[1px] bg-[var(--gl-bar-track)]">${isDec ? `<div class="absolute inset-y-0 left-0 z-[1] bg-[var(--gl-bar-ceiling)]" style="width:${tP}%"></div><div class="absolute inset-y-0 z-[3] w-[1.5px] bg-[var(--gl-bar-cap)]" style="left:calc(${tP}% - 1.5px)"></div>${aBar}` : `<div class="gl-bar-single absolute inset-y-0 left-0 bg-[var(--gl-bar-fill)] transition-colors" style="width:${pct(metric)}%"></div>`}</div>`;
 						const gName = `${w.gpuCount > 1 ? `${w.gpuCount}× ` : ""}${gl.formatGpuShortName(gpu)}`;
 						return `<div class="gl-entry border-b border-global-text/12 data-[expanded=true]:bg-global-text/3" role="listitem" data-gpu-id="${esc(gpu.id)}" data-expanded="${exp}"><button type="button" class="gl-row block w-full cursor-pointer px-1 py-2.5 text-left transition-colors hover:bg-global-text/5" aria-expanded="${exp}" data-focus-id="row:${esc(gpu.id)}" data-toggle-gpu="${esc(gpu.id)}"><div class="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-baseline gap-2.5"><span class="text-right text-xs text-global-text/56 tabular-nums">${isOom ? "—" : idx + 1}</span><div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-[0.1rem]"><span class="text-[13px] ${isOom ? "font-medium text-global-text" : "font-semibold text-accent-2"}">${esc(gName)}</span><span class="text-[11px] whitespace-nowrap text-global-text/56">${esc(`${gpu.vendor} · ${theo.availableVramGb} GB`)}</span></div><div class="flex items-baseline gap-2.5 whitespace-nowrap tabular-nums"><span class="hidden text-[11px] text-global-text/56 min-[541px]:inline">${esc(subVal)}</span><span class="text-[13px] font-semibold text-accent-2">${esc(mainVal)} <span class="text-[11px] font-normal text-global-text/56">${esc(unit)}</span></span>${chevron("self-center text-global-text/56")}</div></div>${bar}</button>${exp ? dossier(item) : ""}</div>`;
 					})
@@ -750,12 +737,11 @@ const META = {
 			else if (d.sortMetric) state.sort = d.sortMetric as gl.LadderSortMetric;
 			else if (d.vendorFilter) state.vendor = d.vendorFilter as gl.GpuVendor | "all";
 			else if (d.capFilter) state.cap = d.capFilter as gl.HardwarePrecision | "all";
-			else if ("filterReset" in d) {
+			else if ("filterReset" in d)
 				[state.vendor, state.cap, hideOom.checked, search.value] = ["all", "all", false, ""];
-			} else if (d.toggleGpu) {
+			else if (d.toggleGpu) {
 				state.expandedId = state.expandedId === d.toggleGpu ? null : d.toggleGpu;
 				state.logOpen = false;
-				state.draft = blankDraft();
 			} else if (d.dossierTab) state.tab = d.dossierTab as DossierTab;
 			else if (d.action === "toggle-log" || d.action === "open-log")
 				state.logOpen = d.action === "open-log" || !state.logOpen;
@@ -769,46 +755,46 @@ const META = {
 
 		const findGpu = (form: HTMLFormElement) =>
 			gl.GPU_CATALOG.find((g) => g.id === form.dataset.gpuId);
-		const syncDraft = (event: Event) => {
-			const el = event.target;
-			if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return;
-			const form = el.closest<HTMLFormElement>("[data-log-form]");
-			const key = el.dataset.draft;
-			if (!form || !key) return;
-			if (key === "count") state.draft.count = Number(el.value) || 1;
-			else state.draft[key as "decode" | "prefill" | "engine" | "notes"] = el.value;
-			const [gpu, diag] = [findGpu(form), form.querySelector<HTMLElement>("[data-live-diag]")];
-			if (gpu && diag) diag.textContent = liveDiag(gpu, readWorkload());
+		const updateDiag = (event: Event) => {
+			const form =
+				event.target instanceof Element
+					? event.target.closest<HTMLFormElement>("[data-log-form]")
+					: null;
+			const gpu = form && findGpu(form);
+			const diag = form?.querySelector<HTMLElement>("[data-live-diag]");
+			if (form && gpu && diag) diag.textContent = liveDiag(gpu, readWorkload(), new FormData(form));
 		};
-		ladder.addEventListener("input", syncDraft);
-		ladder.addEventListener("change", syncDraft);
+		ladder.addEventListener("input", updateDiag);
+		ladder.addEventListener("change", updateDiag);
 
 		ladder.addEventListener("submit", (event) => {
 			const form = event.target;
 			if (!(form instanceof HTMLFormElement) || !("logForm" in form.dataset)) return;
 			event.preventDefault();
 			const gpu = findGpu(form);
-			const { decode, prefill, engine, notes, count } = state.draft;
-			const [dec, pf, w, m] = [Number(decode), Number(prefill), readWorkload(), state.model];
+			const fd = new FormData(form);
+			const dec = Number(fd.get("decode"));
+			const pf = Number(fd.get("prefill"));
+			const [w, m] = [readWorkload(), state.model];
 			if (!gpu || !(dec > 0)) return;
 			saveSubs([
 				{
 					...w,
 					id: `user-${Date.now()}`,
 					gpuId: gpu.id,
-					gpuCount: Math.max(1, count || w.gpuCount),
+					gpuCount: Math.max(1, Number(fd.get("count")) || w.gpuCount),
 					modelId: m.id,
 					modelName: gl.formatModelShortName(m),
 					totalParamsB: m.totalParamsB,
 					activeParamsB: m.activeParamsB,
-					engine: engine.trim() || "Custom runtime",
+					engine: String(fd.get("engine") ?? "").trim() || "Custom runtime",
 					actualPrefillTps: pf > 0 ? pf : null,
 					actualDecodeSingleTps: dec,
-					notes: notes.trim() || "Local benchmark entry",
+					notes: String(fd.get("notes") ?? "").trim() || "Local benchmark entry",
 				},
 				...loadSubs(),
 			]);
-			[state.draft, state.logOpen] = [blankDraft(), false];
+			state.logOpen = false;
 			render();
 		});
 

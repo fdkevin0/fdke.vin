@@ -1,7 +1,14 @@
 ---
-import PageLayout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 
-const cropOptions = [
+const COC_OPTIONS = [
+	["0.030", "Full frame (0.030 mm CoC)"],
+	["0.020", "APS-C / Super 35 (0.020 mm CoC)"],
+	["0.015", "Micro Four Thirds (0.015 mm CoC)"],
+	["0.011", "1-inch sensor (0.011 mm CoC)"],
+	["custom", "Custom CoC"],
+] as const;
+const CROP_OPTIONS = [
 	["1", "Full frame (1.0x)"],
 	["1.5", "APS-C / Super 35 (1.5x)"],
 	["1.6", "APS-C Canon (1.6x)"],
@@ -9,139 +16,101 @@ const cropOptions = [
 	["2.7", "1-inch sensor (2.7x)"],
 	["custom", "Custom crop factor"],
 ] as const;
-
-const cropSelects = [
-	["source-crop-factor", "Source Sensor", "1.5"],
-	["target-crop-factor", "Target Sensor", "1"],
-] as const;
+const num = (name: string, min: string, step: string, value: string) => ({
+	class: "tool-input",
+	inputmode: "decimal" as const,
+	type: "number" as const,
+	name,
+	min,
+	step,
+	value,
+});
 ---
 
-<PageLayout
-	meta={{
-		title: "Camera",
-		description:
-			"Quick camera calculator for hyperfocal distance and equivalent focal lengths across sensor formats.",
-	}}
+<SectionLayout
+	title="Camera"
+	description="Quick camera calculator for hyperfocal distance and equivalent focal lengths across sensor formats."
+	crumbs={[["Tools", "/tools/"], ["Camera"]]}
+	lede="Calculate depth of field and equivalent focal lengths."
 >
-	<section class="tool-workbench space-y-8">
-		<div class="space-y-4">
-			<p class="tool-kicker">
-				<a href="/tools/" class="cactus-link">Tools</a> / Camera
-			</p>
-			<h1 class="title">Camera</h1>
-			<p class="tool-lede max-w-2xl">Calculate depth of field and equivalent focal lengths.</p>
-		</div>
-		<div class="grid gap-4 md:grid-cols-2" data-hyperfocal>
-			<form class="tool-panel space-y-4">
-				<p class="tool-field-label">Hyperfocal Distance</p>
-				<div class="grid gap-4 sm:grid-cols-2">
-					<label class="space-y-2"
-						><span class="tool-field-label">Focal Length</span><input
-							class="tool-input"
-							inputmode="decimal"
-							min="1"
-							name="focal-length"
-							step="0.1"
-							type="number"
-							value="35"
-						/></label
-					>
-					<label class="space-y-2"
-						><span class="tool-field-label">Aperture</span><input
-							class="tool-input"
-							inputmode="decimal"
-							min="0.7"
-							name="aperture"
-							step="0.1"
-							type="number"
-							value="8"
-						/></label
-					>
-				</div>
-				<div class="grid gap-4 sm:grid-cols-2">
-					<label class="space-y-2"
-						><span class="tool-field-label">Sensor Format</span><select
-							class="tool-select"
-							name="sensor-preset"
-							><option value="0.030">Full frame (0.030 mm CoC)</option><option value="0.020"
-								>APS-C / Super 35 (0.020 mm CoC)</option
-							><option value="0.015">Micro Four Thirds (0.015 mm CoC)</option><option value="0.011"
-								>1-inch sensor (0.011 mm CoC)</option
-							><option value="custom">Custom CoC</option></select
-						></label
-					>
-					<label class="space-y-2"
-						><span class="tool-field-label">CoC (mm)</span><input
-							class="tool-input"
-							inputmode="decimal"
-							min="0.001"
-							name="coc"
-							step="0.001"
-							type="number"
-							value="0.030"
-						/></label
-					>
-				</div>
-			</form>
-			<div class="tool-panel space-y-4">
-				<p class="tool-readout" data-output>5.14 m</p>
-				<p class="tool-lede" data-summary></p>
-				<div class="tool-status p-3 text-xs"><p>H = f² / (N × c) + f</p></div>
+	<div class="grid gap-4 md:grid-cols-2" data-hyperfocal>
+		<form class="tool-panel space-y-4">
+			<p class="tool-field-label">Hyperfocal Distance</p>
+			<div class="grid gap-4 sm:grid-cols-2">
+				{
+					(
+						[
+							["Focal Length", "focal-length", "1", "0.1", "35"],
+							["Aperture", "aperture", "0.7", "0.1", "8"],
+						] as const
+					).map(([label, n, min, step, value]) => (
+						<label class="space-y-2">
+							<span class="tool-field-label">{label}</span>
+							<input {...num(n, min, step, value)} />
+						</label>
+					))
+				}
 			</div>
+			<div class="grid gap-4 sm:grid-cols-2">
+				<label class="space-y-2">
+					<span class="tool-field-label">Sensor Format</span>
+					<select class="tool-select" name="sensor-preset">
+						{COC_OPTIONS.map(([value, text]) => <option {value}>{text}</option>)}
+					</select>
+				</label>
+				<label class="space-y-2">
+					<span class="tool-field-label">CoC (mm)</span>
+					<input {...num("coc", "0.001", "0.001", "0.030")} />
+				</label>
+			</div>
+		</form>
+		<div class="tool-panel space-y-4">
+			<p class="tool-readout" data-output>5.14 m</p>
+			<p class="tool-lede" data-summary></p>
+			<div class="tool-status p-3 text-xs"><p>H = f² / (N × c) + f</p></div>
 		</div>
+	</div>
 
-		<div class="grid gap-4 md:grid-cols-2" data-equivalent>
-			<form class="tool-panel space-y-4">
-				<p class="tool-field-label">Equivalent Focal Length</p>
-				<label class="space-y-2"
-					><span class="tool-field-label">Focal Length</span><input
-						class="tool-input"
-						inputmode="decimal"
-						min="1"
-						name="equivalent-focal-length"
-						step="0.1"
-						type="number"
-						value="35"
-					/></label
-				>
-				<div class="grid gap-4 sm:grid-cols-2">
-					{
-						cropSelects.map(([name, label, defaultValue]) => (
-							<label class="space-y-2">
-								<span class="tool-field-label">{label}</span>
-								<select class="tool-select" name={name}>
-									{cropOptions.map(([value, text]) => (
-										<option value={value} selected={value === defaultValue}>
-											{text}
-										</option>
-									))}
-								</select>
-							</label>
-						))
-					}
-				</div>
-				<label class="space-y-2"
-					><span class="tool-field-label">Custom Crop</span><input
-						class="tool-input"
-						inputmode="decimal"
-						min="0.1"
-						name="custom-crop-factor"
-						step="0.1"
-						type="number"
-						value="1"
-					/></label
-				>
-			</form>
-			<div class="tool-panel space-y-4">
-				<p class="tool-readout" data-output>52.5 mm</p>
-				<p class="tool-lede" data-summary></p>
-				<div class="tool-status p-3 text-xs">
-					Equivalent focal length = focal length × (target crop factor / source crop factor)
-				</div>
+	<div class="grid gap-4 md:grid-cols-2" data-equivalent>
+		<form class="tool-panel space-y-4">
+			<p class="tool-field-label">Equivalent Focal Length</p>
+			<label class="space-y-2">
+				<span class="tool-field-label">Focal Length</span>
+				<input {...num("equivalent-focal-length", "1", "0.1", "35")} />
+			</label>
+			<div class="grid gap-4 sm:grid-cols-2">
+				{
+					[
+						["source-crop-factor", "Source Sensor", "1.5"],
+						["target-crop-factor", "Target Sensor", "1"],
+					].map(([name, label, def]) => (
+						<label class="space-y-2">
+							<span class="tool-field-label">{label}</span>
+							<select class="tool-select" {name}>
+								{CROP_OPTIONS.map(([value, text]) => (
+									<option {value} selected={value === def}>
+										{text}
+									</option>
+								))}
+							</select>
+						</label>
+					))
+				}
+			</div>
+			<label class="space-y-2">
+				<span class="tool-field-label">Custom Crop</span>
+				<input {...num("custom-crop-factor", "0.1", "0.1", "1")} />
+			</label>
+		</form>
+		<div class="tool-panel space-y-4">
+			<p class="tool-readout" data-output>23.3 mm</p>
+			<p class="tool-lede" data-summary></p>
+			<div class="tool-status p-3 text-xs">
+				Equivalent focal length = focal length × (target crop factor / source crop factor)
 			</div>
 		</div>
-	</section>
-</PageLayout>
+	</div>
+</SectionLayout>
 
 <script>
 	import {
@@ -151,61 +120,64 @@ const cropSelects = [
 		hyperfocalDistance,
 	} from "@/lib/tools/optics";
 
-	const hyperfocal = document.querySelector<HTMLElement>("[data-hyperfocal]");
-	if (hyperfocal) {
-		const form = hyperfocal.querySelector("form") as HTMLFormElement;
-		const focal = form.elements.namedItem("focal-length") as HTMLInputElement;
-		const aperture = form.elements.namedItem("aperture") as HTMLInputElement;
-		const coc = form.elements.namedItem("coc") as HTMLInputElement;
-		const preset = form.querySelector('[name="sensor-preset"]') as unknown as HTMLSelectElement;
-		const output = hyperfocal.querySelector("[data-output]") as HTMLElement;
-		const summary = hyperfocal.querySelector("[data-summary]") as HTMLElement;
+	const bind = (
+		sel: string,
+		compute: (fd: FormData) => [string, string] | null,
+		init?: (form: HTMLFormElement, update: () => void) => void,
+	) => {
+		const root = document.querySelector<HTMLElement>(sel);
+		const form = root?.querySelector("form");
+		const out = root?.querySelector<HTMLElement>("[data-output]");
+		const sum = root?.querySelector<HTMLElement>("[data-summary]");
+		if (!form || !out || !sum) return;
 		const update = () => {
-			const result = hyperfocalDistance(
-				Number(focal.value),
-				Number(aperture.value),
-				Number(coc.value),
-			);
-			output.textContent = result ? formatDistance(result.distanceMm) : "Invalid input";
-			summary.textContent = result
-				? `Focus at ${formatDistance(result.distanceMm)} for depth of field from roughly ${formatDistance(result.nearLimitMm)} to infinity.`
-				: "Enter positive values.";
+			const res = compute(new FormData(form));
+			[out.textContent, sum.textContent] = res ?? ["Invalid input", "Enter positive values."];
 		};
-		preset.addEventListener("change", () => {
-			if (preset.value !== "custom") coc.value = preset.value;
-			update();
-		});
-		coc.addEventListener("input", () => {
-			preset.value = "custom";
-		});
+		init?.(form, update);
 		form.addEventListener("input", update);
 		update();
-	}
+	};
 
-	const equivalent = document.querySelector<HTMLElement>("[data-equivalent]");
-	if (equivalent) {
-		const form = equivalent.querySelector("form") as HTMLFormElement;
-		const focal = form.elements.namedItem("equivalent-focal-length") as HTMLInputElement;
-		const source = form.querySelector(
-			'[name="source-crop-factor"]',
-		) as unknown as HTMLSelectElement;
-		const target = form.querySelector(
-			'[name="target-crop-factor"]',
-		) as unknown as HTMLSelectElement;
-		const custom = form.elements.namedItem("custom-crop-factor") as HTMLInputElement;
-		const output = equivalent.querySelector("[data-output]") as HTMLElement;
-		const summary = equivalent.querySelector("[data-summary]") as HTMLElement;
-		const factor = (select: HTMLSelectElement) =>
-			Number(select.value === "custom" ? custom.value : select.value);
-		const update = () => {
-			const result = equivalentFocalLength(Number(focal.value), factor(source), factor(target));
-			output.textContent = result == null ? "Invalid input" : formatFocalLength(result);
-			summary.textContent =
-				result == null
-					? "Enter positive values."
-					: `${formatFocalLength(Number(focal.value))} becomes ${formatFocalLength(result)} equivalent.`;
-		};
-		form.addEventListener("input", update);
-		update();
-	}
+	bind(
+		"[data-hyperfocal]",
+		(fd) => {
+			const r = hyperfocalDistance(
+				Number(fd.get("focal-length")),
+				Number(fd.get("aperture")),
+				Number(fd.get("coc")),
+			);
+			return r
+				? [
+						formatDistance(r.distanceMm),
+						`Focus at ${formatDistance(r.distanceMm)} for depth of field from roughly ${formatDistance(r.nearLimitMm)} to infinity.`,
+					]
+				: null;
+		},
+		(form, update) => {
+			const preset = form.querySelector('[name="sensor-preset"]') as unknown as HTMLSelectElement;
+			const coc = form.querySelector<HTMLInputElement>('[name="coc"]');
+			if (!preset || !coc) return;
+			preset.addEventListener("change", () => {
+				if (preset.value !== "custom") coc.value = preset.value;
+				update();
+			});
+			coc.addEventListener("input", () => {
+				preset.value = "custom";
+			});
+		},
+	);
+
+	bind("[data-equivalent]", (fd) => {
+		const f = Number(fd.get("equivalent-focal-length"));
+		const custom = Number(fd.get("custom-crop-factor"));
+		const fac = (k: string) => (fd.get(k) === "custom" ? custom : Number(fd.get(k)));
+		const r = equivalentFocalLength(f, fac("source-crop-factor"), fac("target-crop-factor"));
+		return r == null
+			? null
+			: [
+					formatFocalLength(r),
+					`${formatFocalLength(f)} becomes ${formatFocalLength(r)} equivalent.`,
+				];
+	});
 </script>

@@ -64,6 +64,30 @@
 	.title {
 		@apply text-accent-2 text-2xl font-semibold;
 	}
+	.dash-card {
+		@apply border-border bg-surface rounded border p-4 md:p-5;
+	}
+	.dash-btn {
+		@apply border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition disabled:cursor-not-allowed disabled:opacity-60;
+	}
+	.dash-btn-primary {
+		@apply border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-xs tracking-[0.18em] uppercase transition hover:opacity-85;
+	}
+	.dash-btn-danger {
+		@apply border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition;
+	}
+	.dash-input {
+		@apply border-border-strong bg-global-bg w-full rounded border px-3 py-2 text-sm;
+	}
+	.dash-check {
+		@apply border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm;
+	}
+	.dash-badge {
+		@apply rounded border px-2 py-0.5 text-[11px];
+	}
+	.dash-dialog {
+		@apply bg-surface text-global-text border-border-strong h-full max-h-full w-full max-w-full border shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:w-full sm:max-w-xl sm:rounded-md;
+	}
 	.tool-workbench {
 		--tool-muted: color-mix(in oklab, var(--color-global-text) 75%, var(--color-global-bg));
 		--tool-line: color-mix(in oklab, var(--color-global-text) 20%, var(--color-global-bg));
@@ -73,11 +97,12 @@
 	.tool-note {
 		@apply text-xs leading-relaxed text-[var(--tool-muted)];
 	}
-	.tool-lede {
-		@apply leading-relaxed text-[var(--tool-muted)];
-	}
+	.tool-lede,
 	.tool-status {
 		@apply text-[var(--tool-muted)];
+	}
+	.tool-lede {
+		@apply leading-relaxed;
 	}
 	.tool-status--danger {
 		@apply border-danger-border bg-danger-bg text-danger border;
@@ -97,11 +122,12 @@
 	.tool-row {
 		@apply grid grid-cols-[minmax(5.5rem,8rem)_minmax(0,1fr)] gap-x-4 gap-y-1 py-2;
 	}
-	.tool-row > dt {
+	.tool-row > dt,
+	.tool-field-label {
 		@apply text-sm text-[var(--tool-muted)];
 	}
 	.tool-field-label {
-		@apply block text-sm text-[var(--tool-muted)];
+		@apply block;
 	}
 	.tool-row > dd {
 		@apply [overflow-wrap:anywhere] tabular-nums;

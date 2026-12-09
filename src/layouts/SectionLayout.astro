@@ -1,0 +1,99 @@
+---
+import BaseLayout from "@/layouts/Base.astro";
+
+export interface Props {
+	title: string;
+	metaTitle?: string | undefined;
+	description?: string | undefined;
+	crumbs: [string, string?][];
+	lede?: string | undefined;
+	variant?: "tool" | "dashboard" | undefined;
+	showUser?: boolean | undefined;
+	feedback?: { message: string; error?: boolean } | null | undefined;
+	rootId?: string | undefined;
+	rootAttrs?: Record<string, string | undefined> | undefined;
+}
+
+const p = Astro.props;
+const isDash = p.variant === "dashboard";
+const user = p.showUser ? Astro.locals.user : null;
+const qMsg = isDash && p.feedback === undefined ? Astro.url.searchParams.get("message") : null;
+const flash =
+	p.feedback ??
+	(qMsg ? { message: qMsg, error: Astro.url.searchParams.get("tone") === "error" } : null);
+---
+
+<BaseLayout meta={{ title: p.metaTitle ?? p.title, description: p.description }}>
+	<section id={p.rootId} {...p.rootAttrs} class={isDash ? "space-y-6" : "tool-workbench space-y-8"}>
+		<div class={isDash ? "space-y-2" : "space-y-4"}>
+			<p class={isDash ? "text-muted text-[11px] tracking-[0.42em] uppercase" : "tool-kicker"}>
+				{
+					p.crumbs.map(([label, href], i) => (
+						<>
+							{i > 0 && " / "}
+							{href ? (
+								<a href={href} class={isDash ? "hover:underline" : "cactus-link"}>
+									{label}
+								</a>
+							) : (
+								label
+							)}
+						</>
+					))
+				}
+			</p>
+			<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+				<h1 class="title">{p.title}</h1>
+				{
+					user && (
+						<div
+							class={
+								isDash
+									? "border-border bg-surface text-muted rounded border px-3 py-2 text-sm"
+									: "tool-status px-3 py-2 text-sm"
+							}
+						>
+							{isDash ? "Signed in as " : "Logged in as "}
+							<span class={isDash ? "text-accent-2 font-medium" : "text-global-text font-medium"}>
+								{user.email}
+							</span>
+						</div>
+					)
+				}
+			</div>
+			{p.lede && <p class={isDash ? "text-muted text-sm" : "tool-lede max-w-2xl"}>{p.lede}</p>}
+		</div>
+		{
+			flash && (
+				<p
+					role="status"
+					class:list={[
+						"rounded border px-3 py-2 text-sm",
+						flash.error
+							? "border-danger-border bg-danger-bg text-danger"
+							: "border-success-border bg-success-bg text-success",
+					]}
+				>
+					{flash.message}
+				</p>
+			)
+		}
+		<slot />
+	</section>
+</BaseLayout>
+
+<script>
+	if (document.querySelector("[data-open-dialog]")) {
+		document.addEventListener("click", (e) => {
+			const opener =
+				e.target instanceof Element ? e.target.closest<HTMLElement>("[data-open-dialog]") : null;
+			if (opener) {
+				const d = document.getElementById(opener.dataset.openDialog || "");
+				if (d instanceof HTMLDialogElement) {
+					d.showModal();
+					d.querySelector<HTMLElement>("[autofocus]")?.focus();
+				}
+			} else if (e.target instanceof HTMLDialogElement) e.target.close();
+		});
+	}
+</script>

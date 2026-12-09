@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { WorkersKvStore, WorkersMessageQueue } from "@fedify/cfworkers";
 import {
 	type Context,
@@ -12,7 +11,9 @@ import { Temporal as TemporalPolyfill } from "@js-temporal/polyfill";
 import { ulid } from "ulid";
 import { renderNoteMarkdown, sanitizeRemoteHtml } from "@/lib/ap/content";
 import * as store from "@/lib/ap/storage";
+import { parseHttpUrl, readBoundedBytes } from "@/lib/api/http";
 import { sha256Hex } from "@/lib/crypto";
+import { dbAll, dbFirst, dbRun } from "@/lib/db";
 import { siteConfig } from "@/site.config";
 
 export type DeliveryKind = "Create" | "Update" | "Delete";
@@ -27,6 +28,7 @@ const AVATAR_TIMEOUT_MS = 10_000;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 const toInstant = (date: Date) =>
 	TemporalPolyfill.Instant.from(date.toISOString()) as unknown as Temporal.Instant;
+const text = (v: unknown) => (v == null ? null : String(v));
 
 // --- RSA keypair (cached per raw secret so rotation re-imports; failed loads evicted) ---
 
@@ -102,80 +104,54 @@ export function buildNoteActivity(
 	}
 	const note = noteOrId as store.Note;
 	const object = buildNoteObject(note, opts as SerializeNoteOptions);
-	return kind === "Create"
-		? new vocab.Create({
-				id: new URL("#create", noteUrl),
-				published: toInstant(note.publishDate),
-				object,
-				...shared,
-			})
-		: new vocab.Update({
-				id: new URL(`#updates/${note.updatedDate.toISOString()}`, noteUrl),
-				published: toInstant(note.updatedDate),
-				object,
-				...shared,
-			});
+	const ActivityClass = kind === "Create" ? vocab.Create : vocab.Update;
+	return new ActivityClass({
+		id: new URL(
+			kind === "Create" ? "#create" : `#updates/${note.updatedDate.toISOString()}`,
+			noteUrl,
+		),
+		published: toInstant(kind === "Create" ? note.publishDate : note.updatedDate),
+		object,
+		...shared,
+	});
 }
+
+const addressing = (ctx: Context<Env>): AddressingOptions => ({
+	origin: ctx.origin,
+	actorId: ctx.getActorUri(store.AP_USERNAME),
+	followersUri: ctx.getFollowersUri(store.AP_USERNAME),
+});
 
 async function loadNoteOptions(ctx: Context<Env>, note: store.Note): Promise<SerializeNoteOptions> {
 	const [htmlContent, attachments] = await Promise.all([
 		renderNoteMarkdown(note.content),
 		store.listNoteAttachments(ctx.data, note.id),
 	]);
-	return {
-		origin: ctx.origin,
-		actorId: ctx.getActorUri(store.AP_USERNAME),
-		followersUri: ctx.getFollowersUri(store.AP_USERNAME),
-		htmlContent,
-		attachments,
-	};
+	return { ...addressing(ctx), htmlContent, attachments };
 }
 
 // --- Remote avatar proxy (R2 cache, 5MB hard cap) ---
 
 async function proxyRemoteImage(env: Env, sourceUrl?: string | null): Promise<string | null> {
-	if (!sourceUrl) return null;
+	const safeUrl = sourceUrl ? parseHttpUrl(sourceUrl) : null;
+	if (!safeUrl) return null;
 	try {
-		const { protocol } = new URL(sourceUrl);
-		if (protocol !== "https:" && protocol !== "http:") return null;
-		const key = `avatars/${await sha256Hex(sourceUrl)}`;
+		const key = `avatars/${sha256Hex(sourceUrl as string)}`;
 		if (await env.AP_BUCKET.head(key).catch(() => null)) return `${store.MEDIA_PATH}${key}`;
 
-		const res = await fetch(sourceUrl, {
+		const res = await fetch(safeUrl, {
 			redirect: "follow",
 			signal: AbortSignal.timeout(AVATAR_TIMEOUT_MS),
 		});
 		if (!res.ok) return null;
 		const contentType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
-		const len = Number(res.headers.get("content-length"));
-		if (
-			!contentType.startsWith("image/") ||
-			(Number.isFinite(len) && len > MAX_AVATAR_BYTES) ||
-			!res.body
-		) {
+		if (!contentType.startsWith("image/") || !res.body) {
 			await res.body?.cancel();
 			return null;
 		}
-		const reader = res.body.getReader();
-		const chunks: Uint8Array[] = [];
-		let total = 0;
-		try {
-			while (true) {
-				const { done, value } = await reader.read();
-				if (done) break;
-				if (!value) continue;
-				total += value.byteLength;
-				if (total > MAX_AVATAR_BYTES) {
-					await reader.cancel();
-					return null;
-				}
-				chunks.push(value);
-			}
-		} finally {
-			reader.releaseLock();
-		}
-		if (total === 0) return null;
-		await env.AP_BUCKET.put(key, Buffer.concat(chunks, total), { httpMetadata: { contentType } });
+		const bytes = await readBoundedBytes(res, MAX_AVATAR_BYTES);
+		if (!bytes || bytes.byteLength === 0) return null;
+		await env.AP_BUCKET.put(key, bytes, { httpMetadata: { contentType } });
 		return `${store.MEDIA_PATH}${key}`;
 	} catch {
 		return null;
@@ -237,22 +213,36 @@ builder
 	.setFirstCursor((_ctx, id) => (isMe(id) ? "0" : null));
 
 builder
-	.setFollowersDispatcher("/users/{identifier}/followers", async (ctx, id) =>
-		isMe(id) ? { items: await store.listFollowers(ctx.data) } : null,
-	)
+	.setFollowersDispatcher("/users/{identifier}/followers", async (ctx, id) => {
+		if (!isMe(id)) return null;
+		const rows = await dbAll<{ actorId: string; inboxUrl: string; sharedInboxUrl: string | null }>(
+			ctx.data.DATABASE,
+			"SELECT actor_id AS actorId, inbox_url AS inboxUrl, shared_inbox_url AS sharedInboxUrl FROM ap_followers",
+		);
+		return {
+			items: rows.map((row) => ({
+				id: new URL(row.actorId),
+				inboxId: new URL(row.inboxUrl),
+				endpoints: { sharedInbox: row.sharedInboxUrl ? new URL(row.sharedInboxUrl) : null },
+			})),
+		};
+	})
 	.setCounter((ctx, id) => (isMe(id) ? store.countFollowers(ctx.data) : null));
 
 // --- Inbox handlers ---
-
-const text = (v: unknown) => (typeof v === "string" ? v : v == null ? null : String(v));
 
 async function unblockedActorId(
 	ctx: InboxContext<Env>,
 	activity: vocab.Activity,
 ): Promise<URL | null> {
-	return activity.actorId && !(await store.isDomainBlocked(ctx.data, activity.actorId.href))
-		? activity.actorId
-		: null;
+	const domain = activity.actorId ? store.domainOf(activity.actorId.href) : null;
+	if (!activity.actorId || !domain) return null;
+	const blocked = await dbFirst(
+		ctx.data.DATABASE,
+		"SELECT 1 FROM ap_blocklist WHERE domain = ?1",
+		domain,
+	);
+	return blocked ? null : activity.actorId;
 }
 
 async function resolveLocalNoteId(ctx: InboxContext<Env>, uri: URL | null): Promise<string | null> {
@@ -277,20 +267,25 @@ async function saveInteraction(
 	const username = text(actor.preferredUsername)?.trim() || null;
 	const icon = await actor.getIcon(ctx);
 	const iconUrl = icon?.url instanceof URL ? icon.url : (icon?.url?.href ?? icon?.id);
-	await store.insertInteraction(ctx.data, {
-		id: ulid(),
-		activityId: input.activityId?.href ?? null,
-		noteId: input.noteId,
-		kind: input.kind,
-		actorId: actor.id?.href ?? "",
-		actorName: text(actor.name)?.trim() || username,
-		actorHandle: username && actor.id ? `@${username}@${actor.id.host}` : null,
-		actorAvatarUrl: await proxyRemoteImage(ctx.data, iconUrl?.href),
-		objectId: input.objectId.href,
-		content: input.content ?? null,
-		url: (input.url ?? input.objectId).href,
-		publishedAt: input.publishedAt ?? null,
-	});
+	await dbRun(
+		ctx.data.DATABASE,
+		`INSERT INTO ap_interactions (id, activity_id, note_id, kind, actor_id, actor_name, actor_handle, actor_avatar_url, object_id, content, url, published_at, created_at, hidden)
+		 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 0)
+		 ON CONFLICT(note_id, actor_id, kind, object_id) DO NOTHING`,
+		ulid(),
+		input.activityId?.href ?? null,
+		input.noteId,
+		input.kind,
+		actor.id?.href ?? "",
+		text(actor.name)?.trim() || username,
+		username && actor.id ? `@${username}@${actor.id.host}` : null,
+		await proxyRemoteImage(ctx.data, iconUrl?.href),
+		input.objectId.href,
+		input.content ?? null,
+		(input.url ?? input.objectId).href,
+		input.publishedAt ?? null,
+		new Date().toISOString(),
+	);
 }
 
 async function handleReaction(
@@ -315,11 +310,15 @@ builder
 		if (follow.objectId?.href !== selfUri.href || !(await unblockedActorId(ctx, follow))) return;
 		const actor = await follow.getActor(ctx);
 		if (!actor?.id || !actor.inboxId) return;
-		await store.addFollower(ctx.data, {
-			actorId: actor.id.href,
-			inboxUrl: actor.inboxId.href,
-			sharedInboxUrl: actor.endpoints?.sharedInbox?.href ?? null,
-		});
+		await dbRun(
+			ctx.data.DATABASE,
+			`INSERT INTO ap_followers (actor_id, inbox_url, shared_inbox_url, created_at) VALUES (?1, ?2, ?3, ?4)
+			 ON CONFLICT(actor_id) DO UPDATE SET inbox_url = excluded.inbox_url, shared_inbox_url = excluded.shared_inbox_url`,
+			actor.id.href,
+			actor.inboxId.href,
+			actor.endpoints?.sharedInbox?.href ?? null,
+			new Date().toISOString(),
+		);
 		await ctx.sendActivity(
 			{ identifier: store.AP_USERNAME },
 			actor,
@@ -334,14 +333,19 @@ builder
 		const actorId = await unblockedActorId(ctx, undo);
 		if (!actorId) return;
 		const obj = await undo.getObject(ctx);
-		if (obj instanceof vocab.Follow) await store.removeFollower(ctx.data, actorId.href);
-		else if (obj instanceof vocab.Like || obj instanceof vocab.Announce) {
-			await store.removeInteraction(ctx.data, {
-				activityId: obj.id?.href ?? null,
-				actorId: actorId.href,
-				kind: obj instanceof vocab.Like ? "like" : "announce",
-				objectId: obj.objectId?.href ?? null,
-			});
+		if (obj instanceof vocab.Follow) {
+			await dbRun(ctx.data.DATABASE, "DELETE FROM ap_followers WHERE actor_id = ?1", actorId.href);
+		} else if (obj instanceof vocab.Like || obj instanceof vocab.Announce) {
+			await dbRun(
+				ctx.data.DATABASE,
+				`DELETE FROM ap_interactions
+				 WHERE (?1 IS NOT NULL AND activity_id = ?1)
+				    OR (?4 IS NOT NULL AND actor_id = ?2 AND kind = ?3 AND object_id = ?4)`,
+				obj.id?.href ?? null,
+				actorId.href,
+				obj instanceof vocab.Like ? "like" : "announce",
+				obj.objectId?.href ?? null,
+			);
 		}
 	})
 	.on(vocab.Create, async (ctx, create) => {
@@ -364,7 +368,11 @@ builder
 	.on(vocab.Announce, (ctx, act) => handleReaction(ctx, act, "announce"))
 	.on(vocab.Delete, async (ctx, act) => {
 		if ((await unblockedActorId(ctx, act)) && act.objectId) {
-			await store.deleteInteractionsByObject(ctx.data, act.objectId.href);
+			await dbRun(
+				ctx.data.DATABASE,
+				"DELETE FROM ap_interactions WHERE object_id = ?1",
+				act.objectId.href,
+			);
 		}
 	});
 
@@ -388,11 +396,7 @@ export async function sendNoteActivity(
 	if (kind !== "Delete" && !note) return;
 	const activity =
 		kind === "Delete"
-			? buildNoteActivity("Delete", noteId, {
-					origin: ctx.origin,
-					actorId: ctx.getActorUri(store.AP_USERNAME),
-					followersUri: ctx.getFollowersUri(store.AP_USERNAME),
-				})
+			? buildNoteActivity("Delete", noteId, addressing(ctx))
 			: buildNoteActivity(kind, note as store.Note, await loadNoteOptions(ctx, note as store.Note));
 	await ctx.sendActivity({ identifier: store.AP_USERNAME }, "followers", activity, {
 		preferSharedInbox: true,

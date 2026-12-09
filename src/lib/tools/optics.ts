@@ -1,51 +1,24 @@
-function isPositiveFinite(value: number) {
-	return Number.isFinite(value) && value > 0;
-}
-
-export interface HyperfocalResult {
-	distanceMm: number;
-	nearLimitMm: number;
-}
+const isPos = (...values: number[]) => values.every((v) => Number.isFinite(v) && v > 0);
 
 /** H = f² / (N × c) + f. Returns null when any input is not a positive finite number. */
-export function hyperfocalDistance(
-	focalLengthMm: number,
-	aperture: number,
-	cocMm: number,
-): HyperfocalResult | null {
-	if (!isPositiveFinite(focalLengthMm) || !isPositiveFinite(aperture) || !isPositiveFinite(cocMm)) {
-		return null;
-	}
+export function hyperfocalDistance(focalLengthMm: number, aperture: number, cocMm: number) {
+	if (!isPos(focalLengthMm, aperture, cocMm)) return null;
 	const distanceMm = (focalLengthMm * focalLengthMm) / (aperture * cocMm) + focalLengthMm;
 	return { distanceMm, nearLimitMm: distanceMm / 2 };
 }
 
 /** Converts a focal length between sensors via crop factors. Returns null on non-positive input. */
-export function equivalentFocalLength(
+export const equivalentFocalLength = (
 	focalLengthMm: number,
 	sourceCropFactor: number,
 	targetCropFactor: number,
-): number | null {
-	if (
-		!isPositiveFinite(focalLengthMm) ||
-		!isPositiveFinite(sourceCropFactor) ||
-		!isPositiveFinite(targetCropFactor)
-	) {
-		return null;
-	}
-	return focalLengthMm * (targetCropFactor / sourceCropFactor);
-}
+): number | null =>
+	isPos(focalLengthMm, sourceCropFactor, targetCropFactor)
+		? focalLengthMm * (targetCropFactor / sourceCropFactor)
+		: null;
 
-export function formatDistance(distanceMm: number) {
-	if (distanceMm >= 1000) {
-		return `${(distanceMm / 1000).toFixed(2)} m`;
-	}
-	return `${Math.round(distanceMm)} mm`;
-}
+export const formatDistance = (distanceMm: number) =>
+	distanceMm >= 1000 ? `${(distanceMm / 1000).toFixed(2)} m` : `${Math.round(distanceMm)} mm`;
 
-export function formatFocalLength(focalLengthMm: number) {
-	if (Number.isInteger(focalLengthMm)) {
-		return `${focalLengthMm.toFixed(0)} mm`;
-	}
-	return `${focalLengthMm.toFixed(1)} mm`;
-}
+export const formatFocalLength = (focalLengthMm: number) =>
+	`${focalLengthMm.toFixed(Number.isInteger(focalLengthMm) ? 0 : 1)} mm`;

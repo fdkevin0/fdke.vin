@@ -3,6 +3,5 @@ import { getSafeRedirectTarget } from "@/lib/auth-redirect";
 
 export const prerender = false;
 
-export const GET: APIRoute = ({ url, redirect }) => {
-	return redirect(getSafeRedirectTarget(url.searchParams.get("redirect"), url));
-};
+export const GET: APIRoute = ({ url, redirect }) =>
+	redirect(getSafeRedirectTarget(url.searchParams.get("redirect"), url));

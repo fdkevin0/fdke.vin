@@ -45,9 +45,6 @@ export default defineConfig({
 	},
 
 	vite: {
-		optimizeDeps: {
-			exclude: ["@resvg/resvg-wasm"],
-		},
 		resolve: {
 			alias: {
 				debug: fileURLToPath(new URL("./src/shims/debug.ts", import.meta.url)),

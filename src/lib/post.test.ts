@@ -33,12 +33,9 @@ describe("validatePosts", () => {
 		expect(() =>
 			validatePosts([{ data: { lang: "ja" as SiteLang }, id: "2026-01-01-a-en" }]),
 		).toThrow(/filename lang/);
-		expect(() =>
-			validatePosts([
-				{ data: { lang: "en" as SiteLang }, id: "2026-01-01-a-en" },
-				{ data: { lang: "en" as SiteLang }, id: "2026-01-02-a-en" },
-			]),
-		).toThrow(/Duplicate post locale entry "a:en"/);
+		expect(() => validatePosts([post("2026-01-01-a-en"), post("2026-01-02-a-en")])).toThrow(
+			/Duplicate post locale entry "a:en"/,
+		);
 	});
 });
 
@@ -48,22 +45,16 @@ describe("post resolution", () => {
 	const zh = post("2026-02-01-beta-zh");
 	const all = [en, ja, zh];
 
-	it("resolves one post per slug by requested lang and fallback priority", () => {
+	it("resolves posts by requested lang and fallback priority", () => {
 		expect(resolvePostsByLang(all, "ja").map((p) => p.id)).toEqual([ja.id, zh.id]);
 		expect(resolvePostsByLang(all, "zh").map((p) => p.id)).toEqual([en.id, zh.id]);
-	});
-
-	it("resolves a single post by slug with fallback and returns undefined when missing", () => {
 		expect(resolvePostBySlug(all, "ja", "alpha")?.id).toBe(ja.id);
 		expect(resolvePostBySlug(all, "zh", "alpha")?.id).toBe(en.id);
 		expect(resolvePostBySlug(all, "en", "missing")).toBeUndefined();
 	});
 
-	it("maps every site lang to its translation or undefined", () => {
+	it("maps translations and builds post paths with explicit lang query", () => {
 		expect(resolveTranslationsByLang(all, en)).toEqual({ en, ja, zh: undefined });
-	});
-
-	it("builds post paths with lang query only when explicit", () => {
 		expect(getPostPath(ja)).toBe("/posts/alpha/");
 		expect(getPostPath(ja, true)).toBe("/posts/alpha/?lang=ja");
 	});

@@ -1,16 +1,13 @@
 ---
-import Layout from "@/layouts/Base.astro";
+import { env } from "cloudflare:workers";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 import * as ap from "@/lib/ap/storage";
-import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 
 export const prerender = false;
-
-const env = await requireCloudflareEnv("DATABASE");
 
 async function applyAction(form: FormData): Promise<string> {
 	const action = String(form.get("action") ?? "");
 	const id = String(form.get("id") ?? "").trim();
-
 	if (action === "block") {
 		const domain = await ap.addBlockedDomain(env, {
 			domain: String(form.get("domain") ?? ""),
@@ -42,9 +39,9 @@ async function applyAction(form: FormData): Promise<string> {
 }
 
 if (Astro.request.method === "POST") {
-	const redirectUrl = new URL("/dashboard/notes", Astro.url);
-	redirectUrl.searchParams.set("message", await applyAction(await Astro.request.formData()));
-	return Astro.redirect(`${redirectUrl.pathname}${redirectUrl.search}`, 303);
+	const url = new URL("/dashboard/notes", Astro.url);
+	url.searchParams.set("message", await applyAction(await Astro.request.formData()));
+	return Astro.redirect(`${url.pathname}${url.search}`, 303);
 }
 
 const [notes, followerCount, blocklist, counts, allReplies] = await Promise.all([
@@ -54,153 +51,104 @@ const [notes, followerCount, blocklist, counts, allReplies] = await Promise.all(
 	ap.interactionCounts(env),
 	ap.listReplies(env),
 ]);
-const repliesByNote = new Map<string, ap.Interaction[]>();
-for (const reply of allReplies) {
-	const list = repliesByNote.get(reply.noteId) ?? [];
-	list.push(reply);
-	repliesByNote.set(reply.noteId, list);
-}
-const message = Astro.url.searchParams.get("message");
+const repliesByNote = Object.groupBy(allReplies, (r) => r.noteId);
 ---
 
-<Layout
-	meta={{
-		title: "Dashboard Notes",
-		description: "Moderate federated Notes, replies, and blocked domains.",
-	}}
+<SectionLayout
+	variant="dashboard"
+	title="Dashboard Notes"
+	description="Moderate federated Notes, replies, and blocked domains."
+	crumbs={[["Dashboard", "/dashboard"], ["Notes"]]}
+	lede={`${notes.length} notes · ${followerCount} followers`}
 >
-	<section class="space-y-6">
-		<div class="space-y-2">
-			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
-				<a href="/dashboard" class="hover:underline">Dashboard</a> / Notes
-			</p>
-			<h1 class="title text-2xl">Dashboard Notes</h1>
-			<p class="text-muted text-sm">{notes.length} notes · {followerCount} followers</p>
-		</div>
-
+	<section class="dash-card space-y-3">
+		<h2 class="text-accent-2 text-lg font-semibold">Notes</h2>
+		{notes.length === 0 && <p class="text-muted text-sm">No notes yet.</p>}
 		{
-			message && (
-				<p
-					role="status"
-					class="border-success-border bg-success-bg text-success rounded border px-3 py-2 text-sm"
-				>
-					{message}
-				</p>
-			)
-		}
-
-		<section class="border-border bg-surface space-y-3 rounded border p-4 md:p-5">
-			<h2 class="text-accent-2 text-lg font-semibold">Notes</h2>
-			{notes.length === 0 && <p class="text-muted text-sm">No notes yet.</p>}
-			{
-				notes.map((note) => {
-					const c = counts.get(note.id) ?? { replies: 0, likes: 0, announces: 0 };
-					const replies = repliesByNote.get(note.id) ?? [];
-					return (
-						<details class="border-border rounded border">
-							<summary class="cursor-pointer p-4">
-								<a href={`/notes/${note.id}/`} class="font-semibold underline underline-offset-4">
-									{note.title ?? (note.content.slice(0, 72) || `Note ${note.id}`)}
-								</a>
-								<span class="text-muted ml-3 text-xs">
-									{note.source} · 💬 {c.replies} · ❤️ {c.likes} · 🔁 {c.announces}
-								</span>
-							</summary>
-							<div class="border-border space-y-4 border-t p-4">
-								<form method="post">
-									<input type="hidden" name="id" value={note.id} />
-									<button
-										name="action"
-										value="delete-note"
-										class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition"
+			notes.map((note) => {
+				const c = counts.get(note.id) ?? { replies: 0, likes: 0, announces: 0 };
+				const replies = repliesByNote[note.id] ?? [];
+				return (
+					<details class="border-border rounded border">
+						<summary class="cursor-pointer p-4">
+							<a href={`/notes/${note.id}/`} class="font-semibold underline underline-offset-4">
+								{note.title ?? (note.content.slice(0, 72) || `Note ${note.id}`)}
+							</a>
+							<span class="text-muted ml-3 text-xs">
+								{note.source} · 💬 {c.replies} · ❤️ {c.likes} · 🔁 {c.announces}
+							</span>
+						</summary>
+						<div class="border-border space-y-4 border-t p-4">
+							<form method="post">
+								<input type="hidden" name="id" value={note.id} />
+								<button name="action" value="delete-note" class="dash-btn-danger">
+									Delete note
+								</button>
+							</form>
+							<div class="space-y-2">
+								{replies.length === 0 && <p class="text-muted text-sm">No replies.</p>}
+								{replies.map((reply) => (
+									<div
+										class:list={[
+											"border-border rounded border p-3 text-sm",
+											{ "opacity-60": reply.hidden },
+										]}
 									>
-										Delete note
-									</button>
-								</form>
-								<div class="space-y-2">
-									{replies.length === 0 && <p class="text-muted text-sm">No replies.</p>}
-									{replies.map((reply) => (
-										<div
-											class:list={[
-												"border-border rounded border p-3 text-sm",
-												{ "opacity-60": reply.hidden },
-											]}
-										>
-											<p class="font-medium">
-												{reply.actorName ?? reply.actorHandle ?? reply.actorId}
-											</p>
-											<div class="prose prose-sm my-2 max-w-none" set:html={reply.content ?? ""} />
-											<form method="post" class="flex gap-2">
-												<input type="hidden" name="id" value={reply.id} />
-												<button
-													name="action"
-													value={reply.hidden ? "show" : "hide"}
-													class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition"
-												>
-													{reply.hidden ? "Unhide" : "Hide"}
-												</button>
-												<button
-													name="action"
-													value="delete-interaction"
-													class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-1 text-xs uppercase transition"
-												>
-													Remove
-												</button>
-											</form>
-										</div>
-									))}
-								</div>
+										<p class="font-medium">
+											{reply.actorName ?? reply.actorHandle ?? reply.actorId}
+										</p>
+										<div class="prose prose-sm my-2 max-w-none" set:html={reply.content ?? ""} />
+										<form method="post" class="flex gap-2">
+											<input type="hidden" name="id" value={reply.id} />
+											<button
+												name="action"
+												value={reply.hidden ? "show" : "hide"}
+												class="dash-btn py-1"
+											>
+												{reply.hidden ? "Unhide" : "Hide"}
+											</button>
+											<button name="action" value="delete-interaction" class="dash-btn-danger py-1">
+												Remove
+											</button>
+										</form>
+									</div>
+								))}
 							</div>
-						</details>
-					);
-				})
-			}
-		</section>
-
-		<section class="border-border bg-surface space-y-4 rounded border p-4 md:p-5">
-			<h2 class="text-accent-2 text-lg font-semibold">Domain blocklist</h2>
-			<form method="post" class="flex flex-wrap gap-2">
-				<input
-					name="domain"
-					required
-					placeholder="spam.example"
-					class="border-border-strong bg-global-bg flex-1 rounded border px-3 py-2 text-sm"
-				/>
-				<input
-					name="reason"
-					placeholder="reason (optional)"
-					class="border-border-strong bg-global-bg flex-1 rounded border px-3 py-2 text-sm"
-				/>
-				<button
-					name="action"
-					value="block"
-					class="border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-sm transition hover:opacity-85"
-				>
-					Block
-				</button>
-			</form>
-			{blocklist.length === 0 && <p class="text-muted text-sm">No blocked domains.</p>}
-			{
-				blocklist.map((entry) => (
-					<form
-						method="post"
-						class="border-border flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm"
-					>
-						<input type="hidden" name="domain" value={entry.domain} />
-						<span>
-							<strong>{entry.domain}</strong>
-							{entry.reason && ` · ${entry.reason}`}
-						</span>
-						<button
-							name="action"
-							value="unblock"
-							class="border-border-strong hover:bg-surface-hover rounded border px-3 py-1 text-xs uppercase transition"
-						>
-							Remove
-						</button>
-					</form>
-				))
-			}
-		</section>
+						</div>
+					</details>
+				);
+			})
+		}
 	</section>
-</Layout>
+
+	<section class="dash-card space-y-4">
+		<h2 class="text-accent-2 text-lg font-semibold">Domain blocklist</h2>
+		<form method="post" class="flex flex-wrap gap-2">
+			<input name="domain" required placeholder="spam.example" class="dash-input flex-1" />
+			<input name="reason" placeholder="reason (optional)" class="dash-input flex-1" />
+			<button
+				name="action"
+				value="block"
+				class="dash-btn-primary text-sm tracking-normal normal-case">Block</button
+			>
+		</form>
+		{blocklist.length === 0 && <p class="text-muted text-sm">No blocked domains.</p>}
+		{
+			blocklist.map((entry) => (
+				<form
+					method="post"
+					class="border-border flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm"
+				>
+					<input type="hidden" name="domain" value={entry.domain} />
+					<span>
+						<strong>{entry.domain}</strong>
+						{entry.reason && ` · ${entry.reason}`}
+					</span>
+					<button name="action" value="unblock" class="dash-btn py-1">
+						Remove
+					</button>
+				</form>
+			))
+		}
+	</section>
+</SectionLayout>

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { getErrorMessage } from "@/lib/api/http";
-import { getFeedItemForAi, recordFeedItemAiResult, setFeedItemAiStatus } from "@/lib/feed/storage";
-import { FEED_TRANSLATION_MODEL } from "@/lib/feed/types";
+import { dbFirst, dbRun } from "@/lib/db";
+
+const FEED_TRANSLATION_MODEL = "@cf/google/gemma-3-12b-it";
 
 const aiTranslationResponseSchema = z.object({
 	language: z
@@ -15,30 +16,42 @@ const { $schema: _, ...FEED_TRANSLATION_RESPONSE_SCHEMA } = z.toJSONSchema(
 	aiTranslationResponseSchema,
 );
 
+const setAiStatus = (env: Env, itemId: string, status: "processing" | "failed") =>
+	dbRun(
+		env.DATABASE,
+		"UPDATE rss_feed_items SET ai_status = ?, updated_at = ? WHERE id = ?",
+		status,
+		new Date().toISOString(),
+		itemId,
+	);
+
 export async function processAiMessage(env: Env, itemId: string): Promise<void> {
 	if (!env.AI) {
 		console.error("[feed:ai] AI binding is not configured", { itemId });
-		await setFeedItemAiStatus(env, itemId, "failed");
+		await setAiStatus(env, itemId, "failed");
 		return;
 	}
 
-	const item = await getFeedItemForAi(env, itemId);
+	const item = await dbFirst<{ title: string; url: string; summary: string | null }>(
+		env.DATABASE,
+		"SELECT title, url, summary FROM rss_feed_items WHERE id = ?",
+		itemId,
+	);
 	if (!item) {
 		console.error("[feed:ai] feed item not found for AI processing", { itemId });
 		return;
 	}
-
-	await setFeedItemAiStatus(env, itemId, "processing");
-
 	if (!item.summary) {
 		console.error("[feed:ai] feed item summary is missing", {
 			itemId,
 			title: item.title,
 			url: item.url,
 		});
-		await setFeedItemAiStatus(env, itemId, "failed");
+		await setAiStatus(env, itemId, "failed");
 		return;
 	}
+
+	await setAiStatus(env, itemId, "processing");
 
 	try {
 		const content = item.summary.slice(0, 4000);
@@ -56,22 +69,23 @@ export async function processAiMessage(env: Env, itemId: string): Promise<void> 
 					),
 				},
 			],
-			response_format: {
-				type: "json_schema",
-				json_schema: FEED_TRANSLATION_RESPONSE_SCHEMA,
-			},
+			response_format: { type: "json_schema", json_schema: FEED_TRANSLATION_RESPONSE_SCHEMA },
 		})) as { response?: unknown; result?: { response?: unknown } };
 
 		const parsed = parseAiTranslationResponse(
 			response?.response ?? response?.result?.response ?? response,
 		);
-
-		await recordFeedItemAiResult(env, {
+		await dbRun(
+			env.DATABASE,
+			`UPDATE rss_feed_items
+			 SET source_language = ?, title_en = ?, summary_en = ?, ai_status = 'complete', updated_at = ?
+			 WHERE id = ?`,
+			parsed.language.trim().toLowerCase() || null,
+			parsed.title_en.trim() || item.title,
+			parsed.summary_en.trim() || content,
+			new Date().toISOString(),
 			itemId,
-			sourceLanguage: parsed.language.trim().toLowerCase() || null,
-			titleEn: parsed.title_en.trim() || item.title,
-			summaryEn: parsed.summary_en.trim() || content,
-		});
+		);
 	} catch (error) {
 		console.error("[feed:ai] AI processing failed", {
 			itemId,
@@ -79,7 +93,7 @@ export async function processAiMessage(env: Env, itemId: string): Promise<void> 
 			url: item.url,
 			error: getErrorMessage(error, "Unknown error"),
 		});
-		await setFeedItemAiStatus(env, itemId, "failed");
+		await setAiStatus(env, itemId, "failed");
 	}
 }
 
@@ -94,7 +108,6 @@ export function parseAiTranslationResponse(
 			throw new Error("AI response was not valid JSON");
 		}
 	}
-
 	const result = aiTranslationResponseSchema.safeParse(json);
 	if (!result.success) {
 		throw new Error("AI response did not match the expected translation shape");

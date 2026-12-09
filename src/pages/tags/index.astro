@@ -1,11 +1,11 @@
 ---
 import { getPostsByLang, getUniqueTagsWithCount } from "@/data/post";
 import PageLayout from "@/layouts/Base.astro";
-import { getRequestSiteLang, getTagPath, hasExplicitSiteLang } from "@/lib/i18n";
+import { hasExplicitSiteLang, withSiteLangQuery } from "@/lib/i18n";
 
 export const prerender = false;
 
-const blogLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
+const blogLang = Astro.locals.siteDefaultLang;
 const explicitLang = hasExplicitSiteLang(Astro.url);
 const allTags = getUniqueTagsWithCount(await getPostsByLang(blogLang));
 ---
@@ -22,13 +22,16 @@ const allTags = getUniqueTagsWithCount(await getPostsByLang(blogLang));
 	{
 		allTags.length > 0 ? (
 			<ul class="space-y-4">
-				{allTags.map(([tag, val]) => (
+				{allTags.map(([tag, count]) => (
 					<li class="flex items-center gap-x-2">
-						<a class="cactus-link inline-block" href={getTagPath(tag, blogLang, 1, explicitLang)}>
+						<a
+							class="cactus-link inline-block"
+							href={withSiteLangQuery(`/tags/${tag}/`, blogLang, explicitLang)}
+						>
 							&#35;{tag}
 						</a>
-						<span class="inline-block">
-							- {val} Post{val > 1 && "s"}
+						<span>
+							- {count} Post{count > 1 && "s"}
 						</span>
 					</li>
 				))}

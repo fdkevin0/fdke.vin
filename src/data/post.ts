@@ -2,35 +2,21 @@ import { type CollectionEntry, getCollection } from "astro:content";
 import { DEFAULT_SITE_LANG, type SiteLang } from "@/lib/i18n";
 import { resolvePostsByLang, validatePosts } from "@/lib/post";
 
-export async function getAllPosts(): Promise<CollectionEntry<"post">[]> {
-	const posts = await getCollection("post", ({ data }) =>
-		import.meta.env.PROD ? !data.draft : true,
+export const getAllPosts = async (): Promise<CollectionEntry<"post">[]> =>
+	validatePosts(
+		await getCollection("post", ({ data }) => (import.meta.env.PROD ? !data.draft : true)),
 	);
-	return validatePosts(posts);
-}
 
-export async function getPostsByLang(lang: SiteLang = DEFAULT_SITE_LANG) {
-	return resolvePostsByLang(await getAllPosts(), lang).sort(
+export const getPostsByLang = async (lang: SiteLang = DEFAULT_SITE_LANG) =>
+	resolvePostsByLang(await getAllPosts(), lang).sort(
 		(a, b) => b.data.publishDate.getTime() - a.data.publishDate.getTime(),
 	);
-}
-
-export async function getTagMeta(tag: string): Promise<CollectionEntry<"tag"> | undefined> {
-	return (await getCollection("tag", (entry) => entry.id === tag))[0];
-}
 
 export function paginate<T>(items: T[], page: number, pageSize = 10) {
 	const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
 	if (page < 1 || page > totalPages) return null;
 	return { items: items.slice((page - 1) * pageSize, page * pageSize), totalPages };
 }
-
-export const groupPostsByYear = (posts: CollectionEntry<"post">[]) =>
-	Object.groupBy(posts, (post) => post.data.publishDate.getFullYear().toString());
-
-export const getUniqueTags = (posts: CollectionEntry<"post">[]) => [
-	...new Set(posts.flatMap((post) => post.data.tags)),
-];
 
 export function getUniqueTagsWithCount(posts: CollectionEntry<"post">[]): [string, number][] {
 	const counts = new Map<string, number>();

@@ -45,28 +45,29 @@
 
 <script>
 	const THEMES = ["system", "light", "dark"] as const;
+	const mq = matchMedia("(prefers-color-scheme: dark)");
 	const root = document.documentElement;
 	const btn = document.getElementById("theme-toggle");
 	if (btn) {
-		const pref = () => {
-			const v = root.dataset.themePreference;
-			return v === "light" || v === "dark" ? v : "system";
-		};
-		const sync = () => {
-			const p = pref();
+		const pref = () =>
+			root.dataset.themePreference === "light" || root.dataset.themePreference === "dark"
+				? root.dataset.themePreference
+				: "system";
+		const apply = (p: (typeof THEMES)[number], save = true) => {
+			if (save)
+				p === "system" ? localStorage.removeItem("theme") : localStorage.setItem("theme", p);
+			root.dataset.theme = p === "system" ? (mq.matches ? "dark" : "light") : p;
+			root.dataset.themePreference = p;
 			const label =
 				p === "system"
-					? `Theme: System (${root.dataset.theme || "light"})`
+					? `Theme: System (${root.dataset.theme})`
 					: `Theme: ${p === "light" ? "Light" : "Dark"}`;
 			btn.setAttribute("aria-label", label);
 			btn.title = label;
 			btn.dataset.theme = p;
 		};
-		sync();
-		btn.addEventListener("click", () => {
-			const next = THEMES[(THEMES.indexOf(pref()) + 1) % THEMES.length];
-			document.dispatchEvent(new CustomEvent("theme-change", { detail: { theme: next } }));
-		});
-		document.addEventListener("theme-change", sync);
+		apply(pref(), false);
+		btn.addEventListener("click", () => apply(THEMES[(THEMES.indexOf(pref()) + 1) % 3]!));
+		mq.addEventListener("change", () => pref() === "system" && apply("system", false));
 	}
 </script>

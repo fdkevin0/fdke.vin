@@ -6,9 +6,9 @@ interface Props {
 }
 
 const STYLES = {
-	icon: "tool-copy",
-	inline: "hover:text-accent data-[copied=true]:text-accent inline-flex items-center gap-1.5",
-	text: "shrink-0 rounded border border-global-text/20 px-2 py-1 text-xs text-global-text hover:border-accent hover:text-accent",
+	icon: "group tool-copy",
+	inline: "group hover:text-accent data-[copied=true]:text-accent inline-flex items-center gap-1.5",
+	text: "group shrink-0 rounded border border-global-text/20 px-2 py-1 text-xs text-global-text hover:border-accent hover:text-accent",
 } as const;
 
 const { value, label, variant = "icon" } = Astro.props;
@@ -22,19 +22,21 @@ const ariaLabel =
 	type="button"
 	data-copy-button
 	data-copy-value={value}
-	data-copy-variant={variant}
+	data-copy-label={ariaLabel}
 	class={STYLES[variant]}
 	aria-label={ariaLabel}
 >
 	{
 		variant === "text" ? (
-			label
+			<>
+				<span class="group-data-[copied=true]:hidden">{label}</span>
+				<span class="hidden group-data-[copied=true]:inline">Copied</span>
+			</>
 		) : (
 			<>
 				<svg
 					aria-hidden="true"
-					focusable="false"
-					class={variant === "inline" ? "h-4 w-4 shrink-0" : undefined}
+					class={variant === "inline" ? "size-4 shrink-0" : undefined}
 					viewBox="0 0 24 24"
 					fill="none"
 					stroke="currentColor"
@@ -42,23 +44,23 @@ const ariaLabel =
 					stroke-linecap="round"
 					stroke-linejoin="round"
 				>
-					<rect x="9" y="9" width="12" height="12" rx="2" />
-					<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+					<g class="group-data-[copied=true]:hidden">
+						<rect x="9" y="9" width="12" height="12" rx="2" />
+						<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+					</g>
+					<path class="hidden group-data-[copied=true]:inline" d="M20 6 9 17l-5-5" />
 				</svg>
-				{variant === "inline" && <span>{label}</span>}
+				{variant === "inline" && <span class="group-data-[copied=true]:hidden">{label}</span>}
+				{variant === "inline" && <span class="hidden group-data-[copied=true]:inline">Copied</span>}
 			</>
 		)
 	}
 </button>
 
 <script>
-	const check = (cls = "") =>
-		`<svg aria-hidden="true" focusable="false"${cls ? ` class="${cls}"` : ""} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
 	const timers = new WeakMap<HTMLButtonElement, number>();
-	const idle = new WeakMap<HTMLButtonElement, { html: string; label: string }>();
-
-	document.addEventListener("click", async (event) => {
-		const btn = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-copy-button]");
+	document.addEventListener("click", async (e) => {
+		const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("[data-copy-button]");
 		const value = btn?.dataset.copyValue;
 		if (!btn || !value) return;
 		try {
@@ -66,18 +68,7 @@ const ariaLabel =
 		} catch {
 			return;
 		}
-		const saved = idle.get(btn) ?? {
-			html: btn.innerHTML,
-			label: btn.getAttribute("aria-label") ?? "Copy",
-		};
-		idle.set(btn, saved);
-		const v = btn.dataset.copyVariant;
-		btn.innerHTML =
-			v === "text"
-				? "Copied"
-				: v === "inline"
-					? `${check("h-4 w-4 shrink-0")}<span>Copied</span>`
-					: check();
+		const label = btn.dataset.copyLabel ?? "Copy";
 		btn.dataset.copied = "true";
 		btn.setAttribute("aria-label", "Copied");
 		let status = document.querySelector<HTMLElement>("[data-copy-status]");
@@ -87,14 +78,13 @@ const ariaLabel =
 			status.setAttribute("aria-live", "polite");
 			document.body.appendChild(status);
 		}
-		status.textContent = `${saved.label.replace(/^Copy /, "")} copied`;
+		status.textContent = `${label.replace(/^Copy /, "")} copied`;
 		clearTimeout(timers.get(btn));
 		timers.set(
 			btn,
 			window.setTimeout(() => {
-				btn.innerHTML = saved.html;
 				btn.dataset.copied = "false";
-				btn.setAttribute("aria-label", saved.label);
+				btn.setAttribute("aria-label", label);
 				timers.delete(btn);
 			}, 1200),
 		);

@@ -1,16 +1,25 @@
 ---
 import { WEBMENTION_PINGBACK, WEBMENTION_URL } from "astro:env/client";
 import Header from "@/components/layout/Header.astro";
-import ThemeProvider from "@/components/ThemeProvider.astro";
 import {
 	DEFAULT_SITE_LANG,
-	getBlogRssPath,
-	getSiteLangMeta,
 	hasExplicitSiteLang,
+	SITE_LANG_META,
+	type SiteLang,
+	withSiteLangQuery,
 } from "@/lib/i18n";
 import { siteConfig } from "@/site.config";
-import type { SiteMeta } from "@/types";
 import "@/styles/global.css";
+
+export interface SiteMeta {
+	alternates?: { href: string; hreflang: string }[] | undefined;
+	articleDate?: string | undefined;
+	blogLanguage?: SiteLang | undefined;
+	description?: string | undefined;
+	ogImage?: string | undefined;
+	showLanguageSwitcher?: boolean | undefined;
+	title: string;
+}
 
 interface Props {
 	meta: SiteMeta;
@@ -18,11 +27,11 @@ interface Props {
 
 const { meta } = Astro.props;
 const blogLanguage = meta.blogLanguage ?? Astro.locals.siteDefaultLang ?? DEFAULT_SITE_LANG;
-const langMeta = meta.blogLanguage ? getSiteLangMeta(meta.blogLanguage) : null;
+const langMeta = meta.blogLanguage ? SITE_LANG_META[meta.blogLanguage] : null;
 const lang = langMeta?.htmlLang ?? siteConfig.lang;
 const ogLocale = langMeta?.ogLocale ?? siteConfig.ogLocale;
 const description = meta.description ?? siteConfig.description;
-const rssHref = meta.rssHref ?? getBlogRssPath(blogLanguage, hasExplicitSiteLang(Astro.url));
+const rssHref = withSiteLangQuery("/rss.xml", blogLanguage, hasExplicitSiteLang(Astro.url));
 const siteTitle = `${meta.title} • ${siteConfig.title}`;
 const canonicalURL = new URL(Astro.url.pathname + Astro.url.search, Astro.site);
 const socialImageURL = new URL(meta.ogImage ?? "/social-card.png", Astro.url).href;
@@ -48,14 +57,10 @@ const speculationRules = JSON.stringify({ prefetch: [rule], prerender: [rule] })
 		<meta content="width=device-width, initial-scale=1.0" name="viewport" />
 		<title>{siteTitle}</title>
 		<link href="/favicon-32x32.png" rel="icon" type="image/png" />
+		{import.meta.env.PROD && <link href="/icons/apple-touch-icon.png" rel="apple-touch-icon" />}
 		{
-			import.meta.env.PROD && (
-				<>
-					<link href="/icons/apple-touch-icon.png" rel="apple-touch-icon" />
-					{!Astro.url.hostname.endsWith(".workers.dev") && (
-						<link href="/manifest.webmanifest" rel="manifest" />
-					)}
-				</>
+			import.meta.env.PROD && !Astro.url.hostname.endsWith(".workers.dev") && (
+				<link href="/manifest.webmanifest" rel="manifest" />
 			)
 		}
 		<link href={canonicalURL} rel="canonical" />
@@ -72,14 +77,8 @@ const speculationRules = JSON.stringify({ prefetch: [rule], prerender: [rule] })
 		<meta content={socialImageURL} property="og:image" />
 		<meta content="1200" property="og:image:width" />
 		<meta content="630" property="og:image:height" />
-		{
-			meta.articleDate && (
-				<>
-					<meta content={siteConfig.author} property="article:author" />
-					<meta content={meta.articleDate} property="article:published_time" />
-				</>
-			)
-		}
+		{meta.articleDate && <meta content={siteConfig.author} property="article:author" />}
+		{meta.articleDate && <meta content={meta.articleDate} property="article:published_time" />}
 		<meta content="summary_large_image" property="twitter:card" />
 		<meta content={canonicalURL} property="twitter:url" />
 		<meta content={meta.title} property="twitter:title" />
@@ -88,21 +87,28 @@ const speculationRules = JSON.stringify({ prefetch: [rule], prerender: [rule] })
 		<link href="/sitemap-index.xml" rel="sitemap" />
 		<link href={rssHref} title="Blog" rel="alternate" type="application/rss+xml" />
 		<link href="/notes/rss.xml" title="Notes" rel="alternate" type="application/rss+xml" />
-		{
-			WEBMENTION_URL && (
-				<>
-					<link href={WEBMENTION_URL} rel="webmention" />
-					{WEBMENTION_PINGBACK && <link href={WEBMENTION_PINGBACK} rel="pingback" />}
-				</>
-			)
-		}
+		{WEBMENTION_URL && <link href={WEBMENTION_URL} rel="webmention" />}
+		{WEBMENTION_URL && WEBMENTION_PINGBACK && <link href={WEBMENTION_PINGBACK} rel="pingback" />}
 		<meta content={Astro.generator} name="generator" />
 		<meta content={lang} name="language" />
+		<script is:inline>
+			(() => {
+				const s = localStorage.getItem("theme"),
+					p = s === "light" || s === "dark" ? s : "system",
+					d = document.documentElement.dataset;
+				d.theme =
+					p === "system"
+						? matchMedia("(prefers-color-scheme:dark)").matches
+							? "dark"
+							: "light"
+						: p;
+				d.themePreference = p;
+			})();
+		</script>
 	</head>
 	<body
 		class="bg-global-bg text-global-text mx-auto flex min-h-screen max-w-3xl flex-col px-4 pt-16 font-mono text-sm font-normal antialiased sm:px-8"
 	>
-		<ThemeProvider />
 		<a class="sr-only focus:not-sr-only focus:fixed focus:start-1 focus:top-1.5" href="#main"
 			>skip to content</a
 		>

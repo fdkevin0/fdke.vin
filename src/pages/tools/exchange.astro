@@ -1,76 +1,71 @@
 ---
-import PageLayout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 ---
 
-<PageLayout meta={{ title: "Exchange Rates" }}>
-	<section class="tool-workbench space-y-8">
-		<div class="space-y-4">
-			<p class="tool-kicker">
-				<a href="/tools/" class="cactus-link">Tools</a> / Exchange
+<SectionLayout
+	title="Exchange rates"
+	metaTitle="Exchange Rates"
+	crumbs={[["Tools", "/tools/"], ["Exchange"]]}
+	lede="Latest 12 quotes from Bank of China."
+>
+	<div class="tool-panel overflow-hidden p-0" data-exchange-rates>
+		<div class="py-4">
+			<div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
+				<label class="flex items-center gap-2">
+					<span>Currency</span>
+					<select class="tool-select min-w-24 font-semibold" autocomplete="off" data-currency>
+						<option value="USD">USD</option>
+					</select>
+				</label>
+				<button class="tool-button" data-refresh type="button">Refresh</button>
+			</div>
+			<p class="tool-note mt-4">
+				Mid change: <span class="text-global-text font-semibold" data-change>—</span>
+				<span data-compare></span>
 			</p>
-			<h1 class="title">Exchange rates</h1>
-			<p class="tool-lede max-w-2xl">Latest 12 quotes from Bank of China.</p>
 		</div>
-		<div class="tool-panel overflow-hidden p-0" data-exchange-rates>
-			<div class="py-4">
-				<div class="flex flex-wrap items-center gap-3 text-xs font-semibold">
-					<label class="flex items-center gap-2">
-						<span>Currency</span>
-						<select class="tool-select min-w-24 font-semibold" autocomplete="off" data-currency>
-							<option value="USD">USD</option>
-						</select>
-					</label>
-					<button class="tool-button" data-refresh type="button">Refresh</button>
-				</div>
-				<p class="tool-note mt-4">
-					Mid change: <span class="text-global-text font-semibold" data-change>—</span>
-					<span data-compare></span>
-				</p>
+		<div class="space-y-3 pb-4">
+			<div class="tool-status px-3 py-2 text-sm" data-status aria-live="polite" role="status">
+				Loading…
 			</div>
-			<div class="space-y-3 pb-4">
-				<div class="tool-status px-3 py-2 text-sm" data-status aria-live="polite" role="status">
-					Loading…
-				</div>
-				<div class="overflow-x-auto rounded-lg border border-[var(--tool-line)]">
-					<table class="min-w-full divide-y divide-[var(--tool-line)]">
-						<thead
-							class="bg-[color-mix(in_oklab,var(--color-global-bg)_86%,var(--tool-line))] text-xs text-[var(--tool-muted)]"
-						>
-							<tr>
-								<th class="px-4 py-3 text-left font-semibold">Time</th>
-								{
-									["Buy (Spot)", "Buy (Cash)", "Sell (Spot)", "Sell (Cash)", "Mid"].map((label) => (
-										<th class="px-4 py-3 text-right font-semibold">{label}</th>
-									))
-								}
-							</tr>
-						</thead>
-						<tbody class="divide-y divide-[var(--tool-line)] text-sm" data-rates></tbody>
-					</table>
-				</div>
+			<div class="overflow-x-auto rounded-lg border border-[var(--tool-line)]">
+				<table class="min-w-full divide-y divide-[var(--tool-line)]">
+					<thead
+						class="bg-[color-mix(in_oklab,var(--color-global-bg)_86%,var(--tool-line))] text-xs text-[var(--tool-muted)]"
+					>
+						<tr>
+							<th class="px-4 py-3 text-left font-semibold">Time</th>
+							{
+								["Buy (Spot)", "Buy (Cash)", "Sell (Spot)", "Sell (Cash)", "Mid"].map((label) => (
+									<th class="px-4 py-3 text-right font-semibold">{label}</th>
+								))
+							}
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-[var(--tool-line)] text-sm" data-rates></tbody>
+				</table>
 			</div>
 		</div>
-	</section>
-</PageLayout>
+	</div>
+</SectionLayout>
 
 <script>
-	import type { BocRateRow } from "@/lib/api/exchange/boc";
+	import type { BocRateRow } from "@/lib/api/exchange/poll";
 
 	const root = document.querySelector<HTMLElement>("[data-exchange-rates]");
 	if (root) {
-		const q = <T extends HTMLElement>(selector: string) => root.querySelector(selector) as T;
-		const currency = root.querySelector("[data-currency]") as unknown as HTMLSelectElement;
+		const q = <T = HTMLElement,>(s: string) => root.querySelector(s) as T;
+		const currency = q<HTMLSelectElement>("[data-currency]");
 		const refresh = q<HTMLButtonElement>("[data-refresh]");
 		const status = q("[data-status]");
 		const rates = q<HTMLTableSectionElement>("[data-rates]");
-		const format = new Intl.NumberFormat("en-US", {
+		const fmt = new Intl.NumberFormat("en-US", {
 			minimumFractionDigits: 2,
 			maximumFractionDigits: 2,
 		});
-		const display = (value: number | null) => (value == null ? "--" : format.format(value));
-		const setStatus = (message: string, error = false) => {
-			status.textContent = message;
-			status.classList.toggle("tool-status--danger", error);
+		const setStatus = (msg: string, err = false) => {
+			status.textContent = msg;
+			status.classList.toggle("tool-status--danger", err);
 		};
 		const cell = (textContent: string, align = "text-right") =>
 			Object.assign(document.createElement("td"), {
@@ -78,34 +73,34 @@ import PageLayout from "@/layouts/Base.astro";
 				textContent,
 			});
 
+		const disp = (v: number | null) => (v == null ? "--" : fmt.format(v));
 		const render = (rows: BocRateRow[], code: string) => {
 			rates.replaceChildren(
-				...rows.map((row, index) => {
+				...rows.map((r, i) => {
 					const tr = Object.assign(document.createElement("tr"), {
-						className: index === 0 ? "bg-accent/5 dark:bg-accent/10" : "even:bg-global-text/5",
+						className: i === 0 ? "bg-accent/5 dark:bg-accent/10" : "even:bg-global-text/5",
 					});
 					tr.replaceChildren(
-						cell(row.pubTime, "text-left font-semibold"),
-						cell(display(row.buyingRate)),
-						cell(display(row.cashBuyingRate)),
-						cell(display(row.sellingRate)),
-						cell(display(row.cashSellingRate)),
-						cell(display(row.middleRate), "text-right font-semibold"),
+						cell(r.pubTime, "text-left font-semibold"),
+						cell(disp(r.buyingRate)),
+						cell(disp(r.cashBuyingRate)),
+						cell(disp(r.sellingRate)),
+						cell(disp(r.cashSellingRate)),
+						cell(disp(r.middleRate), "text-right font-semibold"),
 					);
 					return tr;
 				}),
 			);
-
-			const [latest, previous] = rows;
+			const [latest, prev] = rows;
 			const delta =
-				latest?.middleRate != null && previous?.middleRate != null
-					? latest.middleRate - previous.middleRate
+				latest?.middleRate != null && prev?.middleRate != null
+					? latest.middleRate - prev.middleRate
 					: null;
 			q("[data-change]").textContent =
 				delta == null
 					? "--"
 					: `${delta === 0 ? "Flat" : delta > 0 ? "Up" : "Down"} ${Math.abs(delta).toFixed(2)}`;
-			q("[data-compare]").textContent = previous ? `· vs ${previous.pubTime}` : "";
+			q("[data-compare]").textContent = prev ? `· vs ${prev.pubTime}` : "";
 			setStatus(rows.length ? `${code} · ${rows.length} latest quotes` : `${code} · No data.`);
 		};
 
@@ -114,11 +109,11 @@ import PageLayout from "@/layouts/Base.astro";
 			setStatus(`Fetching latest ${code} rates…`);
 			refresh.disabled = true;
 			try {
-				const response = await fetch(
+				const res = await fetch(
 					`/api/exchange/rates?currency=${encodeURIComponent(code)}&limit=12`,
 				);
-				if (!response.ok) throw new Error(response.statusText);
-				render((await response.json()) as BocRateRow[], code);
+				if (!res.ok) throw new Error(res.statusText);
+				render((await res.json()) as BocRateRow[], code);
 				localStorage.setItem("exchange:currency", code);
 			} catch {
 				setStatus("Failed to fetch rates. Please try again.", true);
@@ -128,7 +123,7 @@ import PageLayout from "@/layouts/Base.astro";
 		};
 
 		fetch("/api/exchange/currencies")
-			.then((res) => (res.ok ? (res.json() as Promise<string[]>) : Promise.reject()))
+			.then((r) => (r.ok ? (r.json() as Promise<string[]>) : Promise.reject()))
 			.then((codes) => {
 				const selected = localStorage.getItem("exchange:currency") ?? "USD";
 				currency.replaceChildren(...codes.map((c) => new Option(c, c, false, c === selected)));

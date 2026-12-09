@@ -1,6 +1,6 @@
 ---
 import CodePanel from "@/components/ui/CodePanel.astro";
-import Layout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 import { API_SCOPES } from "@/lib/api/tokens/scopes";
 import {
 	type CreatedApiToken,
@@ -17,12 +17,12 @@ Astro.response.headers.set("Cache-Control", "no-store");
 
 const user = Astro.locals.user;
 let revealed: CreatedApiToken | null = null;
-let feedback: { message: string; tone: "success" | "error" } | null = null;
+let feedback: { message: string; error?: boolean } | undefined;
 
-function redirectWith(message: string, tone: "success" | "error" = "success") {
+function redirectWith(message: string, error = false) {
 	const url = new URL("/dashboard/api-management", Astro.url);
 	url.searchParams.set("message", message);
-	if (tone === "error") url.searchParams.set("tone", "error");
+	if (error) url.searchParams.set("tone", "error");
 	return Astro.redirect(`${url.pathname}${url.search}`, 303);
 }
 
@@ -31,306 +31,220 @@ if (Astro.request.method === "POST") {
 	const form = await Astro.request.formData();
 	const action = String(form.get("action") ?? "");
 	const tokenId = String(form.get("id") ?? "").trim();
-	const parseWrite = () =>
-		tokenWriteSchema.safeParse({
+	const parseWrite = () => {
+		const parsed = tokenWriteSchema.safeParse({
 			name: String(form.get("name") ?? ""),
 			scopes: form.getAll("scopes").map(String),
 			expiresAt: String(form.get("expiresAt") ?? "").trim() || null,
 		});
-
+		if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid input");
+		return parsed.data;
+	};
 	try {
 		if (action === "create") {
-			const parsed = parseWrite();
-			if (!parsed.success)
-				return redirectWith(parsed.error.issues[0]?.message ?? "Invalid input", "error");
-			revealed = await createApiToken({ user, ...parsed.data });
-			feedback = { message: "Token created.", tone: "success" };
+			revealed = await createApiToken({ user, ...parseWrite() });
+			feedback = { message: "Token created." };
 		} else if (action === "rotate" && tokenId) {
 			revealed = await rotateApiToken({ user, tokenId });
-			if (!revealed) return redirectWith("Token not found.", "error");
-			feedback = { message: "Token rotated. Old token is revoked.", tone: "success" };
+			if (!revealed) throw new Error("Token not found.");
+			feedback = { message: "Token rotated. Old token is revoked." };
 		} else if (action === "update" && tokenId) {
-			const parsed = parseWrite();
-			if (!parsed.success)
-				return redirectWith(parsed.error.issues[0]?.message ?? "Invalid input", "error");
-			const updated = await updateApiToken({ user, tokenId, ...parsed.data });
-			return updated ? redirectWith("Token updated.") : redirectWith("Token not found.", "error");
+			if (!(await updateApiToken({ user, tokenId, ...parseWrite() })))
+				throw new Error("Token not found.");
+			return redirectWith("Token updated.");
 		} else if (action === "delete" && tokenId) {
-			return (await revokeApiToken(user, tokenId))
-				? redirectWith("Token revoked.")
-				: redirectWith("Token not found.", "error");
+			if (!(await revokeApiToken(user, tokenId))) throw new Error("Token not found.");
+			return redirectWith("Token revoked.");
 		}
 	} catch (error) {
-		return redirectWith(error instanceof Error ? error.message : "Action failed", "error");
+		return redirectWith(error instanceof Error ? error.message : "Action failed", true);
 	}
-}
-
-const queryMessage = !feedback ? Astro.url.searchParams.get("message") : null;
-if (queryMessage) {
-	feedback = {
-		message: queryMessage,
-		tone: Astro.url.searchParams.get("tone") === "error" ? "error" : "success",
-	};
 }
 
 const tokens = user ? await listApiTokensForUser(user) : [];
 const formatDate = (value: string | null) =>
 	value ? `${value.slice(0, 16).replace("T", " ")} UTC` : "Never";
 const curlCommand = `curl -H "Authorization: Bearer ${revealed?.secret ?? "<token>"}" "https://fdke.vin/api/ping"`;
-const inputClass = "border-border-strong bg-global-bg w-full rounded border px-3 py-2 text-sm";
-const btnGhost =
-	"border-border-strong hover:bg-surface-hover rounded border px-3 py-2 text-xs tracking-[0.18em] uppercase transition";
-const btnPrimary =
-	"border-accent-2 bg-accent-2 text-global-bg rounded border px-4 py-2 text-xs tracking-[0.18em] uppercase transition hover:opacity-85";
 ---
 
-<Layout
-	meta={{
-		title: "Dashboard API Management",
-		description: "Manage bearer tokens for fdke.vin internal API endpoints.",
-	}}
+<SectionLayout
+	variant="dashboard"
+	metaTitle="Dashboard API Management"
+	title="API Management"
+	description="Manage bearer tokens for fdke.vin internal API endpoints."
+	crumbs={[["Dashboard", "/dashboard"], ["API"]]}
+	showUser
+	feedback={feedback}
+	rootId="api-management-root"
+	rootAttrs={{ "data-revealed-id": revealed?.token.id, "data-revealed-secret": revealed?.secret }}
 >
-	<section
-		id="api-management-root"
-		data-revealed-id={revealed?.token.id}
-		data-revealed-secret={revealed?.secret}
-		class="space-y-6"
-	>
-		<div class="space-y-2">
-			<p class="text-muted text-[11px] tracking-[0.42em] uppercase">
-				<a href="/dashboard" class="hover:underline">Dashboard</a> / API
-			</p>
-			<div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-				<h1 class="title text-2xl">API Management</h1>
-				{
-					user && (
-						<div class="border-border bg-surface text-muted rounded border px-3 py-2 text-sm">
-							Signed in as <span class="text-accent-2 font-medium">{user.email}</span>
-						</div>
-					)
-				}
+	{
+		revealed && (
+			<div class="border-success-border bg-success-bg text-success space-y-3 rounded border p-4">
+				<h2 class="text-base font-semibold">New Token Secret</h2>
+				<p class="text-sm opacity-90">
+					Copy this now. It will not be shown again after this response.
+				</p>
+				<CodePanel title="Token" code={revealed.secret} lang="plaintext" />
+			</div>
+		)
+	}
+
+	<div class="dash-card space-y-3 text-sm">
+		<h2 class="text-accent-2 text-base font-semibold">Using bearer auth</h2>
+		<div id="curl-command-block"><CodePanel title="curl" code={curlCommand} lang="bash" /></div>
+	</div>
+
+	<section class="dash-card space-y-4">
+		<div class="flex items-start justify-between gap-4">
+			<h2 class="text-accent-2 text-lg font-semibold">Issued Tokens</h2>
+			<div class="flex flex-wrap gap-2">
+				<button data-open-dialog="create-token-dialog" type="button" class="dash-btn-primary"
+					>Create token</button
+				>
+				<a href="/dashboard/api-management" class="dash-btn">Refresh</a>
 			</div>
 		</div>
 
 		{
-			feedback && (
-				<p
-					role="status"
-					class:list={[
-						"rounded border px-3 py-2 text-sm",
-						feedback.tone === "error"
-							? "border-danger-border bg-danger-bg text-danger"
-							: "border-success-border bg-success-bg text-success",
-					]}
-				>
-					{feedback.message}
+			tokens.length === 0 && (
+				<p class="border-border text-muted rounded border border-dashed p-5 text-sm">
+					No API tokens yet.
 				</p>
 			)
 		}
 
 		{
-			revealed && (
-				<div class="border-success-border bg-success-bg text-success space-y-3 rounded border p-4">
-					<h2 class="text-base font-semibold">New Token Secret</h2>
-					<p class="text-sm opacity-90">
-						Copy this now. It will not be shown again after this response.
-					</p>
-					<CodePanel
-						title="Token"
-						code={revealed.secret}
-						copyable={true}
-						copyValue={revealed.secret}
-						lang="plaintext"
-					/>
-				</div>
-			)
-		}
-
-		<div class="border-border bg-surface space-y-3 rounded border p-4 text-sm md:p-5">
-			<h2 class="text-accent-2 text-base font-semibold">Using bearer auth</h2>
-			<div id="curl-command-block">
-				<CodePanel title="curl" code={curlCommand} copyValue={curlCommand} lang="bash" />
-			</div>
-		</div>
-
-		<section class="border-border bg-surface space-y-4 rounded border p-4 md:p-5">
-			<div class="flex items-start justify-between gap-4">
-				<h2 class="text-accent-2 text-lg font-semibold">Issued Tokens</h2>
-				<div class="flex flex-wrap gap-2">
-					<button id="open-create-token" type="button" class={btnPrimary}>Create token</button>
-					<a href="/dashboard/api-management" class={btnGhost}>Refresh</a>
-				</div>
-			</div>
-
-			{
-				tokens.length === 0 && (
-					<p class="border-border text-muted rounded border border-dashed p-5 text-sm">
-						No API tokens yet.
-					</p>
-				)
-			}
-
-			{
-				tokens.map((token) => {
-					const isRevealed = token.id === revealed?.token.id;
-					return (
-						<details
-							class:list={[
-								"rounded border",
-								isRevealed ? "border-success-border" : "border-border",
-							]}
-							data-token-row={token.id}
-						>
-							<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
-								<div class="space-y-2">
-									<div class="flex flex-wrap items-center gap-2">
-										<h3 class="text-accent-2 text-base font-semibold">{token.name}</h3>
-										<span class="border-border bg-global-bg text-muted rounded border px-2 py-0.5 text-[11px]">
-											Prefix {token.prefix}
+			tokens.map((token) => {
+				const isRevealed = token.id === revealed?.token.id;
+				return (
+					<details
+						class:list={["rounded border", isRevealed ? "border-success-border" : "border-border"]}
+						data-token-row={token.id}
+					>
+						<summary class="flex cursor-pointer list-none flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+							<div class="space-y-2">
+								<div class="flex flex-wrap items-center gap-2">
+									<h3 class="text-accent-2 text-base font-semibold">{token.name}</h3>
+									<span class="dash-badge border-border bg-global-bg text-muted">
+										Prefix {token.prefix}
+									</span>
+									<span
+										class:list={[
+											"dash-badge",
+											token.revokedAt
+												? "border-danger-border bg-danger-bg text-danger"
+												: "border-success-border bg-success-bg text-success",
+										]}
+									>
+										{token.revokedAt ? "Revoked" : "Active"}
+									</span>
+									{isRevealed && (
+										<span class="dash-badge border-border-strong bg-surface-hover text-accent">
+											Ready for curl
 										</span>
-										<span
-											class:list={[
-												"rounded border px-2 py-0.5 text-[11px]",
-												token.revokedAt
-													? "border-danger-border bg-danger-bg text-danger"
-													: "border-success-border bg-success-bg text-success",
-											]}
-										>
-											{token.revokedAt ? "Revoked" : "Active"}
-										</span>
-										{isRevealed && (
-											<span class="border-border-strong bg-surface-hover text-accent rounded border px-2 py-0.5 text-[11px]">
-												Ready for curl
-											</span>
-										)}
-									</div>
-									<div class="text-muted grid gap-1 text-xs sm:grid-cols-3 sm:gap-3">
-										<span>Created: {formatDate(token.createdAt)}</span>
-										<span>Last used: {formatDate(token.lastUsedAt)}</span>
-										<span>Expires: {formatDate(token.expiresAt)}</span>
-									</div>
+									)}
 								</div>
-								<span class="text-muted shrink-0 text-xs tracking-[0.18em] uppercase">Edit</span>
-							</summary>
-							<div class="border-border space-y-4 border-t p-4">
-								{isRevealed && (
-									<p class="border-success-border bg-success-bg text-success rounded border px-3 py-2 text-xs">
-										Click this row to use the latest revealed token in the curl command.
-									</p>
-								)}
-								<div class="flex flex-wrap gap-2">
-									<form method="post">
-										<input type="hidden" name="action" value="rotate" />
-										<input type="hidden" name="id" value={token.id} />
-										<button class={btnGhost}>Rotate</button>
-									</form>
-									<form method="post">
-										<input type="hidden" name="action" value="delete" />
-										<input type="hidden" name="id" value={token.id} />
-										<button class="border-danger-border text-danger hover:bg-danger-bg rounded border px-3 py-2 text-xs uppercase transition">
-											Delete
-										</button>
-									</form>
+								<div class="text-muted grid gap-1 text-xs sm:grid-cols-3 sm:gap-3">
+									<span>Created: {formatDate(token.createdAt)}</span>
+									<span>Last used: {formatDate(token.lastUsedAt)}</span>
+									<span>Expires: {formatDate(token.expiresAt)}</span>
 								</div>
-								<form method="post" class="space-y-3">
-									<input type="hidden" name="action" value="update" />
-									<input type="hidden" name="id" value={token.id} />
-									<label class="block space-y-1 text-sm">
-										<span>Name</span>
-										<input name="name" required value={token.name} class={inputClass} />
-									</label>
-									<label class="block space-y-1 text-sm">
-										<span>Expire at (UTC)</span>
-										<input
-											name="expiresAt"
-											type="datetime-local"
-											value={token.expiresAt?.slice(0, 16) ?? ""}
-											class={inputClass}
-										/>
-									</label>
-									<div class="grid gap-2 sm:grid-cols-2">
-										{API_SCOPES.map((scope) => (
-											<label class="flex items-center gap-2 text-xs">
-												<input
-													type="checkbox"
-													name="scopes"
-													value={scope}
-													checked={token.scopes.includes(scope)}
-												/>
-												<span class="font-mono">{scope}</span>
-											</label>
-										))}
-									</div>
-									<button class={btnPrimary}>Save changes</button>
-								</form>
 							</div>
-						</details>
-					);
-				})
-			}
-		</section>
-
-		<dialog
-			id="create-token-dialog"
-			aria-label="Create API Token"
-			class="bg-surface text-global-text border-border-strong h-full max-h-full w-full max-w-full border shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:w-full sm:max-w-xl sm:rounded-md"
-		>
-			<div class="flex grow flex-col gap-5 p-6 pt-12 sm:pt-6">
-				<div class="flex items-start justify-between gap-4">
-					<h2 class="text-accent-2 text-lg font-semibold">Create token</h2>
-					<button data-close-dialog type="button" class={btnGhost}>Close</button>
-				</div>
-				<form method="post" class="space-y-4">
-					<input type="hidden" name="action" value="create" />
-					<label class="block space-y-1 text-sm">
-						<span>Token name</span>
-						<input name="name" required placeholder="Monitoring token" class={inputClass} />
-					</label>
-					<fieldset class="space-y-2">
-						<legend class="text-sm">Scopes</legend>
-						{
-							API_SCOPES.map((scope) => (
-								<label class="border-border bg-global-bg/40 flex items-center gap-3 rounded border px-3 py-2 text-sm">
-									<input
-										type="checkbox"
-										name="scopes"
-										value={scope}
-										checked={scope === "api.ping"}
-									/>
-									<span class="font-mono text-xs">{scope}</span>
-								</label>
-							))
-						}
-					</fieldset>
-					<label class="block space-y-1 text-sm">
-						<span>Expire at (UTC)</span>
-						<input name="expiresAt" type="datetime-local" class={inputClass} />
-					</label>
-					<button type="submit" class={`${btnPrimary} w-full text-sm`}>Create token</button>
-				</form>
-			</div>
-		</dialog>
+							<span class="text-muted shrink-0 text-xs tracking-[0.18em] uppercase">Edit</span>
+						</summary>
+						<form method="post" class="border-border space-y-4 border-t p-4">
+							<input type="hidden" name="id" value={token.id} />
+							{isRevealed && (
+								<p class="border-success-border bg-success-bg text-success rounded border px-3 py-2 text-xs">
+									Click this row to use the latest revealed token in the curl command.
+								</p>
+							)}
+							<div class="flex flex-wrap gap-2">
+								<button name="action" value="rotate" formnovalidate class="dash-btn">
+									Rotate
+								</button>
+								<button name="action" value="delete" formnovalidate class="dash-btn-danger">
+									Delete
+								</button>
+							</div>
+							<label class="block space-y-1 text-sm">
+								<span>Name</span>
+								<input name="name" required value={token.name} class="dash-input" />
+							</label>
+							<label class="block space-y-1 text-sm">
+								<span>Expire at (UTC)</span>
+								<input
+									name="expiresAt"
+									type="datetime-local"
+									value={token.expiresAt?.slice(0, 16) ?? ""}
+									class="dash-input"
+								/>
+							</label>
+							<div class="grid gap-2 sm:grid-cols-2">
+								{API_SCOPES.map((scope) => (
+									<label class="flex items-center gap-2 text-xs">
+										<input
+											type="checkbox"
+											name="scopes"
+											value={scope}
+											checked={token.scopes.includes(scope)}
+										/>
+										<span class="font-mono">{scope}</span>
+									</label>
+								))}
+							</div>
+							<button name="action" value="update" class="dash-btn-primary">
+								Save changes
+							</button>
+						</form>
+					</details>
+				);
+			})
+		}
 	</section>
-</Layout>
+
+	<dialog id="create-token-dialog" aria-label="Create API Token" class="dash-dialog">
+		<div class="flex grow flex-col gap-5 p-6 pt-12 sm:pt-6">
+			<div class="flex items-start justify-between gap-4">
+				<h2 class="text-accent-2 text-lg font-semibold">Create token</h2>
+				<form method="dialog"><button class="dash-btn">Close</button></form>
+			</div>
+			<form method="post" class="space-y-4">
+				<input type="hidden" name="action" value="create" />
+				<label class="block space-y-1 text-sm">
+					<span>Token name</span>
+					<input name="name" required autofocus placeholder="Monitoring token" class="dash-input" />
+				</label>
+				<fieldset class="space-y-2">
+					<legend class="text-sm">Scopes</legend>
+					{
+						API_SCOPES.map((scope) => (
+							<label class="dash-check">
+								<input type="checkbox" name="scopes" value={scope} checked={scope === "api.ping"} />
+								<span class="font-mono text-xs">{scope}</span>
+							</label>
+						))
+					}
+				</fieldset>
+				<label class="block space-y-1 text-sm">
+					<span>Expire at (UTC)</span>
+					<input name="expiresAt" type="datetime-local" class="dash-input" />
+				</label>
+				<button type="submit" class="dash-btn-primary w-full text-sm">Create token</button>
+			</form>
+		</div>
+	</dialog>
+</SectionLayout>
 
 <script>
 	const root = document.getElementById("api-management-root");
-	const dialog = document.getElementById("create-token-dialog");
-	const revealedId = root?.dataset.revealedId ?? "";
-	const revealedSecret = root?.dataset.revealedSecret ?? "";
+	const { revealedId = "", revealedSecret = "" } = root?.dataset ?? {};
 	if (revealedSecret) history.replaceState(null, "", location.pathname);
 
-	if (dialog instanceof HTMLDialogElement) {
-		document
-			.getElementById("open-create-token")
-			?.addEventListener("click", () => dialog.showModal());
-		dialog.querySelector("[data-close-dialog]")?.addEventListener("click", () => dialog.close());
-		dialog.addEventListener("click", (e) => e.target === dialog && dialog.close());
-	}
-
-	root?.addEventListener("click", (event) => {
-		const target = event.target instanceof Element ? event.target : null;
-		const row = target?.closest("summary") ? target.closest("details[data-token-row]") : null;
+	root?.addEventListener("click", (e) => {
+		const el = e.target instanceof Element ? e.target : null;
+		const row = el?.closest("summary") ? el.closest("details[data-token-row]") : null;
 		if (!row) return;
 		const secret =
 			row.getAttribute("data-token-row") === revealedId && revealedSecret

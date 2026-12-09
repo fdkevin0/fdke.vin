@@ -1,26 +1,15 @@
-import { DurableObject } from "cloudflare:workers";
 import { handle } from "@astrojs/cloudflare/handler";
 import type { Message as FedifyMessage } from "@fedify/fedify";
 import { type AlbumFinalizeMessage, AP_DELIVERY_QUEUE_NAME, AP_USERNAME } from "@/lib/ap/storage";
 import { BOC_POLL_CRON, pollBocRates } from "@/lib/api/exchange/poll";
 import { getErrorMessage } from "@/lib/api/http";
-import { getEdgeCache } from "@/lib/cloudflare-runtime";
 import { processAiMessage } from "@/lib/feed/ai";
-import {
-	completeRunFeed,
-	recoverTimedOutRun,
-	startRun,
-	triggerFeedRun,
-} from "@/lib/feed/coordinator";
+import { triggerFeedRun } from "@/lib/feed/coordinator";
 import { processFeedFetchMessage } from "@/lib/feed/ingest";
-import {
-	type FeedAiMessage,
-	type FeedFetchMessage,
-	type FeedRunState,
-	RSS_AI_QUEUE_NAME,
-	RSS_FETCH_QUEUE_NAME,
-} from "@/lib/feed/types";
+import { type FeedFetchMessage, RSS_AI_QUEUE_NAME, RSS_FETCH_QUEUE_NAME } from "@/lib/feed/types";
 import { handleLookupHostRequest, LOOKUP_HOST } from "@/lib/network/handler";
+
+export { FeedCoordinator } from "@/lib/feed/coordinator";
 
 const QUEUE_CONCURRENCY = 4;
 const AP_PREFIXES = [
@@ -40,15 +29,13 @@ const AP_ACCEPT = [
 let cachedFederation: ReturnType<typeof import("@/lib/ap/federation").createFederation> | null =
 	null;
 
-function getFederation(env: Env) {
-	cachedFederation ??= import("@/lib/ap/federation")
+const getFederation = (env: Env) =>
+	(cachedFederation ??= import("@/lib/ap/federation")
 		.then(({ createFederation }) => createFederation(env))
 		.catch((error) => {
 			cachedFederation = null;
 			throw error;
-		});
-	return cachedFederation;
-}
+		}));
 
 /** Route only ActivityPub traffic to Fedify so regular pages never load the AP bundle. */
 function shouldRouteToFederation(request: Request, pathname: string): boolean {
@@ -71,18 +58,6 @@ async function runWithConcurrency<T>(
 	);
 }
 
-export class FeedCoordinator extends DurableObject<Env> {
-	startRun(options: { trigger: FeedRunState["trigger"]; triggeredByEmail: string | null }) {
-		return startRun(this.ctx, this.env, options);
-	}
-	completeRunFeed(payload: { runId: string; ok: boolean }) {
-		return completeRunFeed(this.ctx, payload);
-	}
-	override alarm() {
-		return recoverTimedOutRun(this.ctx);
-	}
-}
-
 export default {
 	async fetch(request, env, ctx): Promise<Response> {
 		const { hostname, pathname } = new URL(request.url);
@@ -91,7 +66,7 @@ export default {
 		if (hostname === LOOKUP_HOST) {
 			return handleLookupHostRequest(request, {
 				token: env.RADAR_API_TOKEN,
-				cache: getEdgeCache(),
+				cache: (globalThis.caches as unknown as { default?: Cache } | undefined)?.default,
 				waitUntil: (promise) => ctx.waitUntil(promise),
 			});
 		}
@@ -127,7 +102,7 @@ export default {
 				if (batch.queue === RSS_FETCH_QUEUE_NAME) {
 					await processFeedFetchMessage(env, message.body as FeedFetchMessage);
 				} else if (batch.queue === RSS_AI_QUEUE_NAME) {
-					await processAiMessage(env, (message.body as FeedAiMessage).itemId);
+					await processAiMessage(env, (message.body as { itemId: string }).itemId);
 				} else if (batch.queue === AP_DELIVERY_QUEUE_NAME) {
 					const body = message.body as FedifyMessage | AlbumFinalizeMessage;
 					if ("kind" in body && body.kind === "AlbumFinalize") {

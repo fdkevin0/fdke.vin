@@ -1,14 +1,8 @@
-import type { SiteConfig } from "@/types";
-
-export const siteConfig: SiteConfig = {
+export const siteConfig = {
 	author: "FDKevin",
 	date: {
 		locale: "en-GB",
-		options: {
-			day: "numeric",
-			month: "short",
-			year: "numeric",
-		},
+		options: { day: "numeric", month: "short", year: "numeric" } as Intl.DateTimeFormatOptions,
 	},
 	description:
 		"FDKevin's personal site with writing, notes, photography tools, and practical web experiments.",
@@ -18,34 +12,12 @@ export const siteConfig: SiteConfig = {
 	url: "https://fdke.vin/",
 };
 
-// Used to generate links in both the Header & Footer.
-export const menuLinks: { path: string; title: string }[] = [
-	{
-		path: "/about/",
-		title: "About",
-	},
-	{
-		path: "/posts/",
-		title: "Blog",
-	},
-	{
-		path: "/notes/",
-		title: "Notes",
-	},
-	{
-		path: "/reading/",
-		title: "Reading",
-	},
-	{
-		path: "https://ph.fdke.vin",
-		title: "Photos",
-	},
-	{
-		path: "/tools/",
-		title: "Tools",
-	},
-	{
-		path: "/dashboard/",
-		title: "Dashboard",
-	},
+export const menuLinks = [
+	{ path: "/about/", title: "About" },
+	{ path: "/posts/", title: "Blog" },
+	{ path: "/notes/", title: "Notes" },
+	{ path: "/reading/", title: "Reading" },
+	{ path: "https://ph.fdke.vin", title: "Photos" },
+	{ path: "/tools/", title: "Tools" },
+	{ path: "/dashboard/", title: "Dashboard" },
 ];

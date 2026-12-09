@@ -1,70 +1,60 @@
 ---
+import { env } from "cloudflare:workers";
 import Layout from "@/layouts/Base.astro";
 import { getErrorMessage, parseHttpUrl } from "@/lib/api/http";
-import { requireCloudflareEnv } from "@/lib/cloudflare-runtime";
 import { listVisibleFeedItems } from "@/lib/feed/storage";
 import type { FeedReadingItem } from "@/lib/feed/types";
-import { getRequestSiteLang, getSiteLangMeta } from "@/lib/i18n";
+import { SITE_LANG_META } from "@/lib/i18n";
 
 export const prerender = false;
 
-const siteLang = getRequestSiteLang(Astro.url, Astro.locals.siteDefaultLang);
-const BASE_COPY = { filterAll: "All", modeOriginal: "Original", modeTranslated: "Translated" };
-const copy = (
+const siteLang = Astro.locals.siteDefaultLang;
+const BASE = { all: "All", orig: "Original", trans: "Translated" };
+const c = (
 	{
 		en: {
-			...BASE_COPY,
-			description:
-				"A rolling reading list of feed posts that stay visible for 24 hours, extended for another 24 hours whenever you open them.",
-			emptyAll: "No posts are currently in the reading window.",
-			emptyFeed: "No posts are currently visible for the selected feed.",
-			feedbackLoad: "Failed to load reading",
-			modeTranslatedHint:
-				"Showing English when available. Use a card toggle to switch back to the source language.",
-			modeOriginalHint:
-				"Showing the source language by default. Use a card toggle to switch to English when available.",
-			noDate: "Date unavailable",
-			openArticle: "Open article",
-			refresh: "Refresh",
-			refreshing: "Refreshing...",
+			...BASE,
+			desc: "A rolling reading list of feed posts that stay visible for 24 hours, extended for another 24 hours whenever you open them.",
+			ea: "No posts are currently in the reading window.",
+			ef: "No posts are currently visible for the selected feed.",
+			err: "Failed to load reading",
+			ht: "Showing English when available. Use a card toggle to switch back to the source language.",
+			ho: "Showing the source language by default. Use a card toggle to switch to English when available.",
+			nd: "Date unavailable",
+			open: "Open article",
+			ref: "Refresh",
 		},
 		ja: {
-			...BASE_COPY,
-			description:
-				"24時間表示されるフィード記事の読みリストです。記事を開くたびに表示期間がさらに24時間延長されます。",
-			emptyAll: "現在、表示中の投稿はありません。",
-			emptyFeed: "選択したフィードに表示中の投稿はありません。",
-			feedbackLoad: "読み込みに失敗しました",
-			modeTranslatedHint:
-				"英訳がある場合は英語を表示します。カード右上の切り替えで原文を表示できます。",
-			modeOriginalHint:
-				"原文を優先表示しています。英訳がある場合はカード右上の切り替えで英語にできます。",
-			noDate: "日付なし",
-			openArticle: "記事を開く",
-			refresh: "更新",
-			refreshing: "更新中...",
+			...BASE,
+			desc: "24時間表示されるフィード記事の読みリストです。記事を開くたびに表示期間がさらに24時間延長されます。",
+			ea: "現在、表示中の投稿はありません。",
+			ef: "選択したフィードに表示中の投稿はありません。",
+			err: "読み込みに失敗しました",
+			ht: "英訳がある場合は英語を表示します。カード右上の切り替えで原文を表示できます。",
+			ho: "原文を優先表示しています。英訳がある場合はカード右上の切り替えで英語にできます。",
+			nd: "日付なし",
+			open: "記事を開く",
+			ref: "更新",
 		},
 		zh: {
-			description:
-				"这里展示最近 24 小时内可见的订阅内容；每次打开文章后，可见时间会再顺延 24 小时。",
-			emptyAll: "当前没有处于展示窗口内的内容。",
-			emptyFeed: "当前所选订阅源没有处于展示窗口内的内容。",
-			feedbackLoad: "加载 Reading 列表失败",
-			filterAll: "全部",
-			modeOriginal: "原文",
-			modeTranslated: "译文",
-			modeTranslatedHint: "优先显示英文译文；可在单条卡片右上角切回原文。",
-			modeOriginalHint: "优先显示原文；如果有英文译文，可在单条卡片右上角切换查看。",
-			noDate: "暂无日期",
-			openArticle: "打开文章",
-			refresh: "刷新",
-			refreshing: "刷新中...",
+			desc: "这里展示最近 24 小时内可见的订阅内容；每次打开文章后，可见时间会再顺延 24 小时。",
+			ea: "当前没有处于展示窗口内的内容。",
+			ef: "当前所选订阅源没有处于展示窗口内的内容。",
+			err: "加载 Reading 列表失败",
+			all: "全部",
+			orig: "原文",
+			trans: "译文",
+			ht: "优先显示英文译文；可在单条卡片右上角切回原文。",
+			ho: "优先显示原文；如果有英文译文，可在单条卡片右上角切换查看。",
+			nd: "暂无日期",
+			open: "打开文章",
+			ref: "刷新",
 		},
 	} as const
 )[siteLang];
 
 const initialMode = siteLang === "en" ? "translated" : "original";
-const fmt = new Intl.DateTimeFormat(getSiteLangMeta(siteLang).htmlLang, {
+const fmt = new Intl.DateTimeFormat(SITE_LANG_META[siteLang].htmlLang, {
 	day: "2-digit",
 	month: "2-digit",
 	year: "2-digit",
@@ -74,19 +64,20 @@ const fmt = new Intl.DateTimeFormat(getSiteLangMeta(siteLang).htmlLang, {
 let items: FeedReadingItem[] = [];
 let loadError: string | null = null;
 try {
-	items = await listVisibleFeedItems(await requireCloudflareEnv("DATABASE"));
+	items = await listVisibleFeedItems(env);
 } catch (error) {
-	loadError = getErrorMessage(error, copy.feedbackLoad);
+	loadError = getErrorMessage(error, c.err);
 }
-const feeds = [
-	...new Map(items.map((i) => [i.feedId, { id: i.feedId, title: i.feedTitle }])).values(),
-];
+const feeds = [...new Map(items.map((i) => [i.feedId, i.feedTitle]))];
+const modeCls = (m: string) =>
+	`text-muted hover:bg-global-text/10 group-data-[mode=${m}]/reading:bg-global-text group-data-[mode=${m}]/reading:text-global-bg rounded-full px-3 py-1.5 transition`;
+const ext = { target: "_blank", rel: "noopener noreferrer", "data-reading-open": "" } as const;
 ---
 
 <Layout
 	meta={{
 		title: "Reading",
-		description: copy.description,
+		description: c.desc,
 		blogLanguage: siteLang,
 		showLanguageSwitcher: true,
 	}}
@@ -96,31 +87,29 @@ const feeds = [
 			<h1 class="title">Reading</h1>
 			<div class="flex flex-wrap items-center gap-3">
 				<div class="bg-global-text/5 inline-flex rounded-full p-1 text-xs">
-					<button
-						type="button"
-						data-reading-mode="translated"
-						class="text-muted hover:bg-global-text/10 group-data-[mode=translated]/reading:bg-global-text group-data-[mode=translated]/reading:text-global-bg rounded-full px-3 py-1.5 transition"
-						>{copy.modeTranslated}</button
-					>
-					<button
-						type="button"
-						data-reading-mode="original"
-						class="text-muted hover:bg-global-text/10 group-data-[mode=original]/reading:bg-global-text group-data-[mode=original]/reading:text-global-bg rounded-full px-3 py-1.5 transition"
-						>{copy.modeOriginal}</button
-					>
+					{
+						(
+							[
+								["translated", c.trans],
+								["original", c.orig],
+							] as const
+						).map(([m, label]) => (
+							<button type="button" data-reading-mode={m} class={modeCls(m)}>
+								{label}
+							</button>
+						))
+					}
 				</div>
-				<button
-					id="reading-refresh"
-					type="button"
-					data-refreshing={copy.refreshing}
-					class="cactus-link bg-global-text/5 hover:bg-global-text/10 inline-flex shrink-0 items-center rounded-md px-3 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-60"
-					>{copy.refresh}</button
+				<a
+					href="/reading"
+					class="cactus-link bg-global-text/5 hover:bg-global-text/10 inline-flex shrink-0 items-center rounded-md px-3 py-2 text-xs transition"
+					>{c.ref}</a
 				>
 			</div>
 		</div>
 		<p class="text-global-text/75 text-sm">
-			<span class="mode-hint-translated">{copy.modeTranslatedHint}</span>
-			<span class="mode-hint-original">{copy.modeOriginalHint}</span>
+			<span class="mode-hint-translated">{c.ht}</span>
+			<span class="mode-hint-original">{c.ho}</span>
 		</p>
 		{
 			loadError && (
@@ -132,14 +121,14 @@ const feeds = [
 		{
 			feeds.length > 1 && (
 				<div id="reading-tabs" class="mt-6 flex flex-wrap gap-x-3 gap-y-2">
-					{[{ id: "", title: copy.filterAll }, ...feeds].map((tab, i) => (
+					{([["", c.all], ...feeds] as const).map(([id, title], i) => (
 						<button
 							type="button"
-							data-feed-tab={tab.id}
+							data-feed-tab={id}
 							data-active={i === 0 ? "" : undefined}
 							class="bg-global-text/5 text-muted hover:bg-global-text/10 data-[active]:bg-global-text data-[active]:text-global-bg rounded-full px-4 py-1.5 text-xs transition"
 						>
-							{tab.title}
+							{title}
 						</button>
 					))}
 				</div>
@@ -147,14 +136,14 @@ const feeds = [
 		}
 		<div
 			id="reading-empty"
-			data-empty-all={copy.emptyAll}
-			data-empty-feed={copy.emptyFeed}
+			data-empty-all={c.ea}
+			data-empty-feed={c.ef}
 			class:list={[
 				"bg-global-text/5 text-muted mt-6 rounded-md px-4 py-3 text-sm",
 				{ hidden: items.length > 0 || Boolean(loadError) },
 			]}
 		>
-			{copy.emptyAll}
+			{c.ea}
 		</div>
 		<div id="reading-list" class="mt-6 space-y-8 text-start">
 			{
@@ -162,7 +151,7 @@ const feeds = [
 					const src = item.sourceLanguage ?? "";
 					const hasOrig = Boolean(src && src.toLowerCase() !== "en");
 					const srcUp = src.toUpperCase();
-					const safeUrl = parseHttpUrl(item.url) ?? "#";
+					const href = parseHttpUrl(item.url) ?? "#";
 					return (
 						<article
 							data-item-id={item.itemId}
@@ -173,13 +162,7 @@ const feeds = [
 								<div class="min-w-0 flex-1 space-y-1">
 									<p class="text-muted text-[11px] tracking-[0.22em] uppercase">{item.feedTitle}</p>
 									<h2 class="title text-base">
-										<a
-											href={safeUrl}
-											target="_blank"
-											rel="noopener noreferrer"
-											data-reading-open
-											class="cactus-link line-clamp-2"
-										>
+										<a href={href} {...ext} class="cactus-link line-clamp-2">
 											<span class={hasOrig ? "lang-en" : undefined}>
 												{item.titleEn || item.title}
 											</span>
@@ -208,7 +191,7 @@ const feeds = [
 							</p>
 							<div class="text-muted flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
 								<time datetime={item.publishedAt || ""} title={item.publishedAt || ""}>
-									{item.publishedAt ? fmt.format(new Date(item.publishedAt)) : copy.noDate}
+									{item.publishedAt ? fmt.format(new Date(item.publishedAt)) : c.nd}
 								</time>
 								<span>•</span>
 								<span>
@@ -222,13 +205,11 @@ const feeds = [
 								)}
 							</div>
 							<a
-								href={safeUrl}
-								target="_blank"
-								rel="noopener noreferrer"
-								data-reading-open
+								href={href}
+								{...ext}
 								class="cactus-link text-muted inline-flex items-center self-start text-xs"
 							>
-								{copy.openArticle}
+								{c.open}
 							</a>
 						</article>
 					);
@@ -255,41 +236,37 @@ const feeds = [
 	const KEY = "reading-display-mode";
 	const root = document.getElementById("reading-root");
 	if (root) {
+		const all = <T extends Element>(s: string) => root.querySelectorAll<T>(s);
+		const setTitle = (b: HTMLButtonElement, m: string) => {
+			b.title = m === "original" ? "Show EN" : `Show ${b.dataset.originalLanguage || ""}`;
+		};
 		const applyMode = (mode: "original" | "translated", persist: boolean) => {
 			root.dataset.mode = mode;
 			if (persist) localStorage.setItem(KEY, mode);
-			for (const c of root.querySelectorAll<HTMLElement>("article[data-card-mode]"))
-				delete c.dataset.cardMode;
-			for (const b of root.querySelectorAll<HTMLButtonElement>("[data-lang-toggle]"))
-				b.title = mode === "original" ? "Show EN" : `Show ${b.dataset.originalLanguage || ""}`;
+			for (const c of all<HTMLElement>("article[data-card-mode]")) delete c.dataset.cardMode;
+			for (const b of all<HTMLButtonElement>("[data-lang-toggle]")) setTitle(b, mode);
 		};
 		const stored = localStorage.getItem(KEY);
 		if (stored === "original" || stored === "translated") applyMode(stored, false);
 
-		root.addEventListener("click", (e) => {
+		root.addEventListener("click", async (e) => {
 			const el = e.target instanceof Element ? e.target : null;
 			if (!el) return;
 			const mode = el.closest("[data-reading-mode]")?.getAttribute("data-reading-mode");
 			if ((mode === "original" || mode === "translated") && mode !== root.dataset.mode)
 				return applyMode(mode, true);
-			const refresh = el.closest<HTMLButtonElement>("#reading-refresh");
-			if (refresh) {
-				refresh.disabled = true;
-				refresh.textContent = refresh.dataset.refreshing || refresh.textContent;
-				return location.reload();
-			}
 			const tab = el.closest<HTMLButtonElement>("[data-feed-tab]");
 			if (tab) {
-				const selected = tab.dataset.feedTab || "";
-				for (const t of root.querySelectorAll<HTMLButtonElement>("[data-feed-tab]"))
-					t.toggleAttribute("data-active", (t.dataset.feedTab || "") === selected);
-				const visible = [...root.querySelectorAll<HTMLElement>("article[data-feed-id]")].filter(
-					(c) => !c.classList.toggle("hidden", Boolean(selected && c.dataset.feedId !== selected)),
+				const sel = tab.dataset.feedTab || "";
+				for (const t of all<HTMLButtonElement>("[data-feed-tab]"))
+					t.toggleAttribute("data-active", (t.dataset.feedTab || "") === sel);
+				const vis = [...all<HTMLElement>("article[data-feed-id]")].filter(
+					(c) => !c.classList.toggle("hidden", Boolean(sel && c.dataset.feedId !== sel)),
 				).length;
 				const empty = document.getElementById("reading-empty");
 				if (empty) {
-					empty.textContent = (selected ? empty.dataset.emptyFeed : empty.dataset.emptyAll) || "";
-					empty.classList.toggle("hidden", visible > 0);
+					empty.textContent = (sel ? empty.dataset.emptyFeed : empty.dataset.emptyAll) || "";
+					empty.classList.toggle("hidden", vis > 0);
 				}
 				return;
 			}
@@ -300,9 +277,7 @@ const feeds = [
 				const next =
 					(card.dataset.cardMode || root.dataset.mode) === "original" ? "translated" : "original";
 				card.dataset.cardMode = next;
-				toggle.title =
-					next === "original" ? "Show EN" : `Show ${toggle.dataset.originalLanguage || ""}`;
-				return;
+				return setTitle(toggle, next);
 			}
 			const card = el.closest("[data-reading-open]")?.closest<HTMLElement>("article[data-item-id]");
 			const itemId = card?.dataset.itemId;
@@ -310,20 +285,19 @@ const feeds = [
 			const countEl = card.querySelector("[data-click-count]");
 			const prev = Number(countEl?.textContent || 0);
 			if (countEl) countEl.textContent = String(prev + 1);
-			void fetch("/api/reading/click", {
-				method: "POST",
-				headers: { "Content-Type": "application/json", Accept: "application/json" },
-				body: JSON.stringify({ itemId }),
-				keepalive: true,
-			})
-				.then(async (r) => {
-					const d = (await r.json().catch(() => null)) as { clickCount?: number } | null;
-					if (!r.ok) throw new Error();
-					if (countEl && d?.clickCount != null) countEl.textContent = String(d.clickCount);
-				})
-				.catch(() => {
-					if (countEl) countEl.textContent = String(prev);
+			try {
+				const res = await fetch("/api/reading/click", {
+					method: "POST",
+					headers: { "Content-Type": "application/json", Accept: "application/json" },
+					body: JSON.stringify({ itemId }),
+					keepalive: true,
 				});
+				const data = (await res.json().catch(() => null)) as { clickCount?: number } | null;
+				if (!res.ok) throw new Error();
+				if (countEl && data?.clickCount != null) countEl.textContent = String(data.clickCount);
+			} catch {
+				if (countEl) countEl.textContent = String(prev);
+			}
 		});
 	}
 </script>

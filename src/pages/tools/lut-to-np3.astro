@@ -1,158 +1,123 @@
 ---
-import PageLayout from "@/layouts/Base.astro";
+import SectionLayout from "@/layouts/SectionLayout.astro";
 ---
 
-<PageLayout
-	meta={{
-		title: "LUT to NP3",
-		description:
-			"Convert a constrained display-referred 3D .cube LUT into an approximate Nikon Flexible Color NP3 profile.",
-	}}
+<SectionLayout
+	title="LUT to NP3"
+	description="Convert a constrained display-referred 3D .cube LUT into an approximate Nikon Flexible Color NP3 profile."
+	crumbs={[["Tools", "/tools/"], ["LUT to NP3"]]}
+	lede="Convert a 3D .cube LUT to an editable, approximate Nikon Flexible Color .NP3 profile."
 >
-	<section class="tool-workbench space-y-8">
-		<div class="space-y-4">
-			<p class="tool-kicker">
-				<a href="/tools/" class="cactus-link">Tools</a> / LUT to NP3
-			</p>
-			<h1 class="title">LUT to NP3</h1>
-			<p class="tool-lede max-w-2xl">
-				Convert a 3D <code>.cube</code> LUT to an editable, approximate Nikon Flexible Color <code
-					>.NP3</code
-				> profile.
+	<form class="tool-panel space-y-5" data-lut-to-np3>
+		<div class="grid gap-4 sm:grid-cols-2">
+			<label class="space-y-2">
+				<span class="tool-field-label">LUT File</span>
+				<input
+					class="tool-input"
+					accept=".cube"
+					autocomplete="off"
+					name="file"
+					required
+					type="file"
+				/>
+			</label>
+			<label class="space-y-2">
+				<span class="tool-field-label">NP3 Name</span>
+				<input
+					class="tool-input"
+					autocomplete="off"
+					maxlength="19"
+					name="name"
+					placeholder="ConvertedLUT…"
+					type="text"
+				/>
+			</label>
+		</div>
+
+		<div class="space-y-2">
+			<div class="flex items-baseline justify-between gap-3">
+				<label class="tool-field-label" for="gray-weight">Gray-Axis Weighting</label>
+				<output
+					class="text-accent text-sm font-semibold tabular-nums"
+					for="gray-weight"
+					data-gray-weight-output>0.80</output
+				>
+			</div>
+			<input
+				id="gray-weight"
+				class="accent-accent w-full"
+				aria-describedby="gray-weight-help"
+				autocomplete="off"
+				max="1"
+				min="0"
+				name="grayWeight"
+				step="0.05"
+				type="range"
+				value="0.8"
+			/>
+			<p class="tool-note" id="gray-weight-help">
+				Higher values push the fit toward neutral-axis tone response. Lower values let the converter
+				borrow more average RGB behavior.
 			</p>
 		</div>
 
-		<div data-lut-to-np3>
-			<form class="tool-panel space-y-5" data-tool-form>
-				<div class="grid gap-4 sm:grid-cols-2">
-					<label class="space-y-2">
-						<span class="tool-field-label">LUT File</span>
-						<input
-							class="tool-input"
-							accept=".cube"
-							autocomplete="off"
-							name="file"
-							required
-							type="file"
-						/>
-					</label>
-					<label class="space-y-2">
-						<span class="tool-field-label">NP3 Name</span>
-						<input
-							class="tool-input"
-							autocomplete="off"
-							maxlength="19"
-							name="name"
-							placeholder="ConvertedLUT…"
-							type="text"
-						/>
-					</label>
-				</div>
+		<p class="tool-note">
+			Supports display-referred, sRGB-like LUTs with <code>DOMAIN_MIN 0 0 0</code> and
+			<code>DOMAIN_MAX 1 1 1</code>. Log, ACES, HDR, and scene-referred LUTs are not supported.
+		</p>
 
-				<div class="space-y-2">
-					<div class="flex items-baseline justify-between gap-3">
-						<label class="tool-field-label" for="gray-weight">Gray-Axis Weighting</label>
-						<output
-							class="text-accent text-sm font-semibold tabular-nums"
-							for="gray-weight"
-							data-gray-weight-output>0.80</output
-						>
-					</div>
-					<input
-						id="gray-weight"
-						class="accent-accent w-full"
-						aria-describedby="gray-weight-help"
-						autocomplete="off"
-						max="1"
-						min="0"
-						name="grayWeight"
-						step="0.05"
-						type="range"
-						value="0.8"
-					/>
-					<p class="tool-note" id="gray-weight-help">
-						Higher values push the fit toward neutral-axis tone response. Lower values let the
-						converter borrow more average RGB behavior.
-					</p>
-				</div>
-
-				<p class="tool-note">
-					Supports display-referred, sRGB-like LUTs with <code>DOMAIN_MIN 0 0 0</code>
-					and <code>DOMAIN_MAX 1 1 1</code>. Log, ACES, HDR, and scene-referred LUTs are not
-					supported.
-				</p>
-
-				<button class="tool-button tool-button-primary" data-convert type="submit">
-					Generate NP3
-				</button>
-				<p class="tool-status text-sm" data-status aria-live="polite" role="status">
-					Select a .cube file to begin.
-				</p>
-			</form>
-		</div>
-	</section>
-</PageLayout>
+		<button class="tool-button tool-button-primary" type="submit">Generate NP3</button>
+		<p class="tool-status text-sm" data-status aria-live="polite" role="status">
+			Select a .cube file to begin.
+		</p>
+	</form>
+</SectionLayout>
 
 <script>
-	const root = document.querySelector<HTMLElement>("[data-lut-to-np3]");
-	const form = root?.querySelector<HTMLFormElement>("[data-tool-form]");
-	const status = root?.querySelector<HTMLElement>("[data-status]");
+	import { convertCubeToNp3 } from "@/lib/tools/lut-to-np3";
 
-	if (root && form && status) {
+	const form = document.querySelector<HTMLFormElement>("[data-lut-to-np3]");
+	const status = form?.querySelector<HTMLElement>("[data-status]");
+	if (form && status) {
 		const fileInput = form.querySelector<HTMLInputElement>('input[name="file"]');
-		const convertButton = form.querySelector<HTMLButtonElement>("[data-convert]");
-		const grayWeight = form.querySelector<HTMLInputElement>('input[name="grayWeight"]');
-		const grayWeightOutput = root.querySelector<HTMLElement>("[data-gray-weight-output]");
-
-		const setStatus = (message: string, isError = false) => {
-			status.textContent = message;
-			status.classList.toggle("tool-status--danger", isError);
+		const weight = form.querySelector<HTMLInputElement>('input[name="grayWeight"]');
+		const weightOut = form.querySelector<HTMLElement>("[data-gray-weight-output]");
+		const setStatus = (msg: string, err = false) => {
+			status.textContent = msg;
+			status.classList.toggle("tool-status--danger", err);
 		};
 
-		// A slider with no readout hides the value it is setting.
-		if (grayWeight && grayWeightOutput) {
-			const syncGrayWeight = () => {
-				grayWeightOutput.textContent = Number(grayWeight.value).toFixed(2);
+		if (weight && weightOut) {
+			const sync = () => {
+				weightOut.textContent = Number(weight.value).toFixed(2);
 			};
-			syncGrayWeight();
-			grayWeight.addEventListener("input", syncGrayWeight);
+			sync();
+			weight.addEventListener("input", sync);
 		}
 
 		form.addEventListener("submit", async (event) => {
 			event.preventDefault();
-			if (!fileInput?.files?.[0]) {
-				setStatus("Select a .cube file first.", true);
-				return;
-			}
-			if (convertButton) convertButton.disabled = true;
-			setStatus("Generating NP3…");
+			const file = fileInput?.files?.[0];
+			if (!file) return setStatus("Select a .cube file first.", true);
 			try {
-				const response = await fetch("/api/tools/lut-to-np3", {
-					body: new FormData(form),
-					method: "POST",
+				if (!file.name.toLowerCase().endsWith(".cube"))
+					throw new Error("Only .cube files are supported in this tool.");
+				if (file.size <= 0 || file.size > 2 * 1024 * 1024)
+					throw new Error("File size must be between 1 byte and 2 MB.");
+				const fd = new FormData(form);
+				const { buffer, filename } = convertCubeToNp3(await file.text(), {
+					grayWeight: Number(fd.get("grayWeight") ?? 0.8),
+					name: String(fd.get("name") ?? ""),
 				});
-				if (!response.ok) {
-					const payload = (await response.json().catch(() => ({}))) as { error?: string };
-					throw new Error(payload.error || "Conversion failed.");
-				}
-				const match = (response.headers.get("Content-Disposition") || "").match(
-					/filename="([^"]+)"/u,
+				const url = URL.createObjectURL(
+					new Blob([buffer as unknown as BlobPart], { type: "application/octet-stream" }),
 				);
-				const filename = decodeURIComponent(match?.[1] || "ConvertedLUT.NP3");
-				const url = URL.createObjectURL(await response.blob());
-				const anchor = Object.assign(document.createElement("a"), {
-					download: filename,
-					href: url,
-				});
-				document.body.appendChild(anchor);
-				anchor.click();
-				anchor.remove();
+				const a = Object.assign(document.createElement("a"), { download: filename, href: url });
+				a.click();
 				URL.revokeObjectURL(url);
 				setStatus(`Generated ${filename}.`);
 			} catch (error) {
 				setStatus(error instanceof Error ? error.message : "Conversion failed.", true);
-			} finally {
-				if (convertButton) convertButton.disabled = false;
 			}
 		});
 	}

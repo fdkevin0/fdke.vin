@@ -4,8 +4,6 @@ import getReadingTime from "reading-time";
 export function remarkReadingTime() {
 	// @ts-expect-error:next-line
 	return (tree, { data }) => {
-		const textOnPage = mdastToString(tree);
-		const readingTime = getReadingTime(textOnPage);
-		data.astro.frontmatter.readingTime = readingTime.text;
+		data.astro.frontmatter.readingTime = getReadingTime(mdastToString(tree)).text;
 	};
 }

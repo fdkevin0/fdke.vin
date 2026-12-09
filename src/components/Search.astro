@@ -24,18 +24,17 @@
 		class="bg-global-bg h-full max-h-full w-full max-w-full border border-zinc-400 p-0 shadow-sm backdrop:backdrop-blur-sm open:flex sm:mx-auto sm:mt-16 sm:mb-auto sm:h-max sm:max-h-[calc(100%-8rem)] sm:min-h-[15rem] sm:w-5/6 sm:max-w-[48rem] sm:rounded-md"
 	>
 		<div class="flex grow flex-col gap-4 p-6 pt-12 sm:pt-6">
-			<button
-				class="ms-auto cursor-pointer rounded-md bg-zinc-200 p-2 font-semibold dark:bg-zinc-700"
-				data-close-modal>Close</button
-			>
+			<form method="dialog" class="ms-auto">
+				<button class="cursor-pointer rounded-md bg-zinc-200 p-2 font-semibold dark:bg-zinc-700">
+					Close
+				</button>
+			</form>
 			{
 				import.meta.env.DEV ? (
-					<div class="mx-auto text-center">
-						<p>
-							Search is only available in production builds. <br />
-							Try building and previewing the site to test it out locally.
-						</p>
-					</div>
+					<p class="mx-auto text-center">
+						Search is only available in production builds. <br />
+						Try building and previewing the site to test it out locally.
+					</p>
 				) : (
 					<div id="cactus__search" />
 				)
@@ -55,29 +54,19 @@
 			if (!pagefind) {
 				const bundlePath = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/pagefind/`;
 				const href = `${bundlePath}pagefind-ui.css`;
-				const loadCss = document.querySelector(`link[rel="stylesheet"][href="${href}"]`)
-					? Promise.resolve()
-					: new Promise<void>((resolve) => {
-							document.head.appendChild(
-								Object.assign(document.createElement("link"), {
-									rel: "stylesheet",
-									href,
-									onload: () => resolve(),
-									onerror: () => resolve(),
-								}),
-							);
-						});
+				if (!document.querySelector(`link[rel="stylesheet"][href="${href}"]`)) {
+					document.head.appendChild(
+						Object.assign(document.createElement("link"), { rel: "stylesheet", href }),
+					);
+				}
 				pagefind = Promise.all([
 					import("@pagefind/default-ui"),
 					import("@/styles/blocks/search.css?inline"),
-					loadCss,
 				])
-					.then(([{ PagefindUI }, { default: themeCss }]) => {
+					.then(([{ PagefindUI }, { default: textContent }]) => {
 						if (!document.querySelector("style[data-search-theme]")) {
 							document.head.appendChild(
-								Object.assign(document.createElement("style"), {
-									textContent: themeCss,
-								}),
+								Object.assign(document.createElement("style"), { textContent }),
 							).dataset.searchTheme = "";
 						}
 						new PagefindUI({
@@ -101,7 +90,6 @@
 		};
 		openBtn.disabled = false;
 		openBtn.addEventListener("click", openModal);
-		root.querySelector("[data-close-modal]")?.addEventListener("click", () => dialog.close());
 		dialog.addEventListener("click", (e) => {
 			if (e.target === dialog || (e.target as Element).closest("a[href]")) dialog.close();
 		});
